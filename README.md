@@ -2,7 +2,7 @@
 
 > Dari kata Jawa **"tuku"** (beli). Aplikasi kasir (POS) offline-first untuk warung dan UMKM kecil — jalan di browser, bisa di-install seperti aplikasi, dan **semua data tersimpan di perangkat** (tanpa server, tanpa akun).
 
-**Demo:** https://tukuin-app.netlify.app · **Kode:** https://github.com/den1346/tukuin
+**Demo:** https://tukuin-app.pages.dev · **Kode:** https://github.com/den1346/tukuin
 
 [English version below](#english)
 
@@ -51,15 +51,13 @@ npm run lint
 
 > Kamera hanya bisa diakses lewat **HTTPS** atau `localhost`.
 
-### Deploy ke Netlify
+### Deploy ke Cloudflare Pages
 
-Repo sudah dilengkapi [`netlify.toml`](netlify.toml):
+Repo sudah dilengkapi [`public/_headers`](public/_headers) untuk header kustom (cache immutable `/assets/*`, `no-cache` untuk `sw.js` dan `manifest.webmanifest`, plus header keamanan) dan workflow GitHub Actions [`.github/workflows/deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml).
 
-- Build command: `npm run build`
-- Publish directory: `dist`
-- Node 24, cache immutable untuk `/assets/*`, `no-cache` untuk `sw.js` dan `manifest.webmanifest`
+Setiap push ke `main` otomatis build (`npm ci && npm run build`) lalu deploy `dist` dengan Wrangler ke project `tukuin-app`. Supaya aktif, isi secret repo `CLOUDFLARE_API_TOKEN` (token dengan izin Account → Cloudflare Pages → Edit) dan `CLOUDFLARE_ACCOUNT_ID`, lalu set variabel repo `CLOUDFLARE_DEPLOY` bernilai `true`.
 
-Hubungkan repo GitHub ke Netlify (atau `netlify deploy --prod` dengan Netlify CLI) — tidak perlu environment variable.
+Deploy manual: `npm run build` lalu `npx wrangler pages deploy dist --project-name tukuin-app --branch main`.
 
 ### Data & privasi
 
@@ -84,8 +82,8 @@ src/
   lib/        keranjang, stok, struk, PIN, format, hook PWA
   locales/    id.json (bawaan) & en.json
   i18n/       provider bahasa
-public/       favicon & ikon PWA
-netlify.toml  konfigurasi deploy Netlify
+public/       favicon, ikon PWA, _headers (header kustom Cloudflare Pages)
+.github/      workflow build + deploy otomatis ke Cloudflare Pages
 ```
 
 ### Kontribusi
@@ -131,7 +129,11 @@ Camera access requires **HTTPS** or `localhost`.
 
 ### Deploy
 
-`netlify.toml` is ready: build `npm run build`, publish `dist`, Node 24, immutable caching for `/assets/*` and `no-cache` for `sw.js` / `manifest.webmanifest`. Connect the repo to Netlify or run `netlify deploy --prod`. No environment variables required.
+The repo includes [`public/_headers`](public/_headers) for custom headers (immutable caching for `/assets/*`, `no-cache` for `sw.js` and `manifest.webmanifest`, plus security headers) and a GitHub Actions workflow ([`.github/workflows/deploy-cloudflare.yml`](.github/workflows/deploy-cloudflare.yml)).
+
+Every push to `main` builds (`npm ci && npm run build`) and deploys `dist` with Wrangler to the `tukuin-app` Cloudflare Pages project. To enable it, add repo secrets `CLOUDFLARE_API_TOKEN` (token with Account → Cloudflare Pages → Edit permission) and `CLOUDFLARE_ACCOUNT_ID`, and set the repo variable `CLOUDFLARE_DEPLOY` to `true`.
+
+Manual deploy: `npm run build` then `npx wrangler pages deploy dist --project-name tukuin-app --branch main`.
 
 ### Data & privacy
 
