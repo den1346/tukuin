@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   deploy:
+    name: Cloudflare Pages
     if: vars.CLOUDFLARE_DEPLOY == 'true'
     runs-on: ubuntu-latest
     env:
