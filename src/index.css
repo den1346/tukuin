@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+@theme {
+  --color-page: #F1E4CC;
+  --color-bg: #FBF4E6;
+  --color-surface: #FFFDF7;
+  --color-surface-2: #F6EAD3;
+  --color-ink: #2B1D12;
+  --color-muted: #8A7460;
+  --color-line: #2B1D12;
+  --color-line-soft: #E3D3B8;
+  --color-primary: #E2582B;
+  --color-primary-soft: #FBE3D6;
+  --color-on-primary: #FFF9F0;
+  --color-accent: #F4B740;
+  --color-danger: #B93A2B;
+  --color-icon-bg: #F6E7C9;
+
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-num: "Courier New", Courier, monospace;
+
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+
+  --shadow-card: 3px 3px 0 #2B1D12;
+  --shadow-ghost: 2px 2px 0 #2B1D12;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--color-ink);
+    background: radial-gradient(rgba(43, 29, 18, 0.07) 1px, transparent 1px) 0 0 / 18px 18px,
+      var(--color-page);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    font-family: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility sheet-enter {
+  animation: sheet-up 0.22s ease;
+}
+
+@keyframes scan-move {
+  from {
+    top: 10%;
+  }
+  to {
+    top: 88%;
+  }
+}
+
+@utility scan-move {
+  animation: scan-move 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@utility toast-enter {
+  animation: toast-in 0.2s ease;
+}

@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+tools/
+dist/
+dev-dist/
+dist-ssr/
+.netlify/
+*.local
+*.log
+.verify/
+logs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store

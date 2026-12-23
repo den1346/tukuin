@@ -1,0 +1,103 @@
+export type Migration = {
+  version: number
+  sql: string
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    sql: `
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+        type TEXT NOT NULL DEFAULT 'standar'
+          CHECK (type IN ('standar', 'jasa', 'digital', 'combo')),
+        price INTEGER NOT NULL DEFAULT 0 CHECK (price >= 0),
+        cost INTEGER NOT NULL DEFAULT 0 CHECK (cost >= 0),
+        stock INTEGER CHECK (stock IS NULL OR stock >= 0),
+        barcode TEXT,
+        tampil_di_kasir INTEGER NOT NULL DEFAULT 1 CHECK (tampil_di_kasir IN (0, 1)),
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      CREATE UNIQUE INDEX idx_products_barcode
+        ON products (barcode)
+        WHERE barcode IS NOT NULL AND barcode <> '';
+      CREATE INDEX idx_products_category ON products (category_id);
+      CREATE INDEX idx_products_active ON products (active);
+
+      CREATE TABLE combo_items (
+        combo_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        component_id INTEGER NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+        portion INTEGER NOT NULL DEFAULT 1 CHECK (portion > 0),
+        PRIMARY KEY (combo_id, component_id),
+        CHECK (combo_id <> component_id)
+      );
+
+      CREATE INDEX idx_combo_items_component ON combo_items (component_id);
+
+      CREATE TABLE payment_methods (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        is_cash INTEGER NOT NULL DEFAULT 0 CHECK (is_cash IN (0, 1)),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
+      );
+
+      CREATE TABLE transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        subtotal INTEGER NOT NULL DEFAULT 0,
+        discount_type TEXT CHECK (discount_type IS NULL OR discount_type IN ('nominal', 'persen')),
+        discount_value INTEGER NOT NULL DEFAULT 0,
+        discount_amount INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        payment_method_id INTEGER REFERENCES payment_methods(id) ON DELETE SET NULL,
+        payment_method_name TEXT NOT NULL,
+        paid INTEGER NOT NULL DEFAULT 0,
+        change INTEGER NOT NULL DEFAULT 0,
+        order_label_type TEXT
+          CHECK (order_label_type IS NULL OR order_label_type IN ('dinein', 'takeaway', 'custom')),
+        order_label TEXT,
+        status TEXT NOT NULL DEFAULT 'paid' CHECK (status IN ('paid', 'void')),
+        voided_at TEXT
+      );
+
+      CREATE INDEX idx_transactions_created_at ON transactions (created_at);
+      CREATE INDEX idx_transactions_status ON transactions (status);
+
+      CREATE TABLE transaction_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+        product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'standar'
+          CHECK (type IN ('standar', 'jasa', 'digital', 'combo')),
+        price INTEGER NOT NULL DEFAULT 0,
+        cost INTEGER NOT NULL DEFAULT 0,
+        qty INTEGER NOT NULL CHECK (qty > 0),
+        subtotal INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE INDEX idx_transaction_items_trx ON transaction_items (transaction_id);
+      CREATE INDEX idx_transaction_items_product ON transaction_items (product_id);
+
+      INSERT INTO payment_methods (name, is_cash, sort_order) VALUES ('Tunai', 1, 0);
+    `,
+  },
+]
