@@ -2,6 +2,8 @@
 
 > Dari kata Jawa **"tuku"** (beli). Aplikasi kasir (POS) offline-first untuk warung dan UMKM kecil — jalan di browser, bisa di-install seperti aplikasi, dan **semua data tersimpan di perangkat** (tanpa server, tanpa akun).
 
+**Demo:** https://tukuin-app.netlify.app · **Kode:** https://github.com/den1346/tukuin
+
 [English version below](#english)
 
 ---
