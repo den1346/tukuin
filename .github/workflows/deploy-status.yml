@@ -1,0 +1,60 @@
+name: Status deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  statuses: write
+
+env:
+  SITE_ID: ea33e3a1-b5cd-49f9-a9a3-77622994b882
+  SITE_NAME: tukuin-app
+
+jobs:
+  netlify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pantau build Netlify dan lapor status commit
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          context="netlify/tukuin-app"
+          deploys_url="https://app.netlify.com/projects/${SITE_NAME}/deploys"
+
+          report() {
+            jq -n --arg state "$1" --arg context "$context" --arg description "$2" --arg target_url "$3" \
+              '{state: $state, context: $context, description: $description, target_url: $target_url}' |
+              curl -fsS -o /dev/null -X POST \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${sha}" \
+                --data-binary @-
+          }
+
+          report pending "Build Netlify sedang menunggu..." "$deploys_url"
+
+          for _ in $(seq 1 88); do
+            builds=$(curl -fsS -H "Authorization: Bearer ${NETLIFY_AUTH_TOKEN}" \
+              "https://api.netlify.com/api/v1/sites/${SITE_ID}/builds?sha=${sha}&per_page=1" || echo '[]')
+            if [ "$(jq -r '.[0].done // false' 2>/dev/null <<<"$builds")" = "true" ]; then
+              state=$(jq -r '.[0].deploy_state // ""' <<<"$builds")
+              error=$(jq -r '.[0].error // ""' <<<"$builds")
+              deploy_id=$(jq -r '.[0].deploy_id // ""' <<<"$builds")
+              url="https://app.netlify.com/projects/${SITE_NAME}/deploys/${deploy_id}"
+              if [ "$state" = "ready" ] && [ -z "$error" ]; then
+                report success "Build Netlify berhasil" "$url"
+                exit 0
+              fi
+              report failure "Build Netlify gagal (${state:-error})" "$url"
+              exit 1
+            fi
+            sleep 15
+          done
+
+          report error "Build Netlify tidak selesai dalam 22 menit" "$deploys_url"
+          exit 1
