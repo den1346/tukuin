@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#E2582B" />
+    <title>Kebijakan Privasi — Tukuin</title>
+    <style>
+      :root {
+        --ink: #2b2320;
+        --muted: #7a6c64;
+        --bg: #fbf6f0;
+        --card: #ffffff;
+        --line: #eadfd5;
+        --accent: #e2582b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 20px 56px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+      header img { width: 40px; height: 40px; border-radius: 10px; }
+      header a { color: var(--ink); text-decoration: none; font-weight: 700; }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 24px;
+      }
+      h1 { font-size: 26px; line-height: 1.25; margin: 0 0 6px; }
+      h2 { font-size: 18px; margin: 28px 0 8px; }
+      p, li { color: var(--ink); }
+      .muted { color: var(--muted); }
+      a { color: var(--accent); }
+      hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
+      ul { padding-left: 20px; }
+      lang { display: block; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/icons/icon-192.png" alt="Ikon Tukuin" onerror="this.style.display='none'" />
+        <a href="/">Tukuin</a>
+      </header>
+
+      <section class="card" lang="id">
+        <h1>Kebijakan Privasi</h1>
+        <p class="muted">Terakhir diperbarui: 24 Desember 2026</p>
+
+        <p>
+          Tukuin adalah aplikasi kasir (POS) offline-first. Tukuin <strong>tidak memiliki server,
+          akun, atau telemetry</strong>. Semua data toko kamu disimpan di perangkat kamu sendiri.
+        </p>
+
+        <h2>Data yang disimpan</h2>
+        <ul>
+          <li>
+            <strong>Di perangkat kamu:</strong> produk, stok, transaksi, pengaturan toko, dan PIN
+            disimpan di database SQLite di dalam penyimpanan browser (Origin Private File System).
+            Data ini tidak pernah dikirim ke kami atau pihak lain.
+          </li>
+          <li>
+            <strong>Backup Google Drive (opsional):</strong> hanya jika kamu menghubungkan akun
+            Google di Pengaturan. Tukuin meminta izin <code>drive.file</code>, yang hanya
+            memberikan akses ke file yang dibuat oleh Tukuin sendiri. File backup disimpan di
+            folder “Tukuin Backup” milikmu di Google Drive, dan kamu bisa memutuskan koneksi
+            kapan saja. Kami tidak dapat melihat atau mengakses file Drive kamu. Saat
+            terhubung, token akses Google hanya disimpan di memori browser dan hilang saat
+            halaman ditutup atau koneksi diputus.
+          </li>
+          <li>
+            <strong>File backup manual:</strong> saat kamu mengunduh backup, file <code>.sqlite</code>
+            disimpan ke perangkat yang kamu pilih. Kamu yang mengendalikan ke mana file itu
+            dibagikan.
+          </li>
+        </ul>
+
+        <h2>Yang tidak kami lakukan</h2>
+        <ul>
+          <li>Tidak ada akun Tukuin dan tidak ada data yang dikirim ke server kami.</li>
+          <li>Tidak ada iklan, pelacakan, atau analytics.</li>
+          <li>Tidak ada penjualan atau pembagian data ke pihak ketiga.</li>
+        </ul>
+
+        <h2>Menghapus data</h2>
+        <ul>
+          <li>
+            Menghapus data situs di browser akan menghapus database di perangkat tersebut.
+            Unduh backup rutin dari Pengaturan.
+          </li>
+          <li>
+            Memutuskan Google Drive di Pengaturan menghentikan backup otomatis; file backup yang
+            sudah ada di Drive tidak ikut dihapus. Kamu bisa menghapusnya sendiri kapan saja
+            lewat Google Drive.
+          </li>
+        </ul>
+
+        <h2>Kontak</h2>
+        <p>
+          Pertanyaan tentang privasi? Buka issue di
+          <a href="https://github.com/den1346/tukuin/issues">github.com/den1346/tukuin</a>.
+        </p>
+      </section>
+
+      <hr />
+
+      <section class="card" lang="en">
+        <h1>Privacy Policy</h1>
+        <p class="muted">Last updated: December 24, 2026</p>
+
+        <p>
+          Tukuin is an offline-first point-of-sale app. Tukuin has <strong>no server, no account,
+          and no telemetry</strong>. All of your store data stays on your own device.
+        </p>
+
+        <h2>Data stored</h2>
+        <ul>
+          <li>
+            <strong>On your device:</strong> products, stock, transactions, store settings, and PIN
+            are stored in a SQLite database inside the browser's Origin Private File System.
+            This data is never sent to us or anyone else.
+          </li>
+          <li>
+            <strong>Google Drive backup (optional):</strong> only if you connect a Google account
+            in Settings. Tukuin requests the <code>drive.file</code> scope, which only grants
+            access to files created by Tukuin itself. Backup files are stored in your own
+            “Tukuin Backup” folder on Google Drive, and you can disconnect at any time. We
+            cannot see or access your Drive files. While connected, the Google access token is
+            kept only in browser memory and is lost when the page closes or you disconnect.
+          </li>
+          <li>
+            <strong>Manual backup files:</strong> when you download a backup, the
+            <code>.sqlite</code> file is saved to a location you choose. You control where that
+            file is shared.
+          </li>
+        </ul>
+
+        <h2>What we don't do</h2>
+        <ul>
+          <li>No Tukuin account and no data sent to our servers.</li>
+          <li>No ads, tracking, or analytics.</li>
+          <li>No selling or sharing of data with third parties.</li>
+        </ul>
+
+        <h2>Deleting data</h2>
+        <ul>
+          <li>
+            Clearing site data in your browser deletes the database on that device. Download
+            regular backups from Settings.
+          </li>
+          <li>
+            Disconnecting Google Drive in Settings stops automatic backup; existing backup files
+            on Drive are not deleted. You can delete them yourself on Google Drive at any time.
+          </li>
+        </ul>
+
+        <h2>Contact</h2>
+        <p>
+          Privacy questions? Open an issue at
+          <a href="https://github.com/den1346/tukuin/issues">github.com/den1346/tukuin</a>.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
