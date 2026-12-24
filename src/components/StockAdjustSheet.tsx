@@ -7,6 +7,14 @@ import {
 } from '../db/stock-adjustments'
 import { useI18n, type TranslationKey } from '../i18n/context'
 import { formatDateTime } from '../lib/receipt'
+import {
+  formatQty,
+  formatStockQty,
+  hasPackage,
+  sanitizeDecimalInput,
+  toBaseQty,
+  type ProductUnits,
+} from '../lib/units'
 import { Icon } from './Icon'
 import { Button, IconButton, Segmented } from './ui'
 
@@ -27,7 +35,12 @@ const MODE_INPUT_KEY: Record<StockAdjustMode, TranslationKey> = {
 
 const MODES: StockAdjustMode[] = ['tambah', 'kurang', 'set']
 
-export type StockAdjustProduct = { id: number; name: string; stock: number }
+export type StockAdjustProduct = {
+  id: number
+  name: string
+  stock: number
+  units: ProductUnits
+}
 
 function digitsOnly(raw: string, max: number) {
   return raw.replace(/\D/g, '').slice(0, max)
@@ -42,9 +55,12 @@ export function StockAdjustSheet({
   onClose: () => void
   onAdjusted: (productId: number, stock: number) => void
 }) {
-  const { locale, t } = useI18n()
+  const { format, locale, t } = useI18n()
+  const units = product.units
+  const packageMode = hasPackage(units)
   const [current, setCurrent] = useState(product.stock)
   const [mode, setMode] = useState<StockAdjustMode>('tambah')
+  const [inputUnit, setInputUnit] = useState<'base' | 'package'>('base')
   const [qtyInput, setQtyInput] = useState('')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
@@ -76,24 +92,27 @@ export function StockAdjustSheet({
     return () => window.removeEventListener('keydown', onKey)
   }, [saving, onClose])
 
+  const multiplier = inputUnit === 'package' && units.packageFactor ? units.packageFactor : 1
+  const parsedQty = qtyInput === '' ? null : toBaseQty(qtyInput, multiplier)
+  const fractional = qtyInput !== '' && parsedQty === null
+  const qtyBase = parsedQty ?? 0
   let after: number | null = null
   let problem: 'not_enough' | 'same' | null = null
-  if (qtyInput !== '') {
-    const qty = Number(qtyInput)
+  if (qtyInput !== '' && !fractional) {
     if (mode === 'tambah') {
-      if (qty >= 1) after = current + qty
+      if (qtyBase >= 1) after = current + qtyBase
     } else if (mode === 'kurang') {
-      if (qty >= 1) {
-        if (qty > current) problem = 'not_enough'
-        else after = current - qty
+      if (qtyBase >= 1) {
+        if (qtyBase > current) problem = 'not_enough'
+        else after = current - qtyBase
       }
-    } else if (qty === current) {
+    } else if (qtyBase === current) {
       problem = 'same'
     } else {
-      after = qty
+      after = qtyBase
     }
   }
-  const valid = after !== null && problem === null
+  const valid = after !== null && problem === null && !fractional
 
   const changeMode = (next: StockAdjustMode) => {
     setMode(next)
@@ -111,13 +130,17 @@ export function StockAdjustSheet({
       const result = await adjustStock({
         productId: product.id,
         mode,
-        qty: Number(qtyInput),
+        qty: qtyBase,
         note,
       })
       setSaving(false)
       if (!result.ok) {
         if (result.code === 'insufficient') {
-          setError(t('produk.adjustNotEnough', { count: result.current ?? current }))
+          setError(
+            t('produk.adjustNotEnough', {
+              count: formatStockQty(result.current ?? current, units, format.locale),
+            }),
+          )
         } else if (result.code === 'no_change') {
           setError(t('produk.adjustSame'))
         } else if (result.code === 'invalid_qty') {
@@ -175,8 +198,8 @@ export function StockAdjustSheet({
                 </span>
                 <span className="block text-[10.5px] text-muted">{t('produk.stockCurrent')}</span>
               </span>
-              <span className="num flex-none font-display text-[22px] leading-none font-extrabold text-ink">
-                {current}
+              <span className="num flex-none text-right font-display text-[22px] leading-none font-extrabold text-ink">
+                {formatStockQty(current, units, format.locale)}
               </span>
             </div>
 
@@ -193,25 +216,58 @@ export function StockAdjustSheet({
             </div>
 
             <div>
-              <label
-                htmlFor="adjust-qty"
-                className="mb-1.5 block text-[11.5px] font-bold text-ink"
-              >
-                {t(MODE_INPUT_KEY[mode])}
-              </label>
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="adjust-qty"
+                  className="block text-[11.5px] font-bold text-ink"
+                >
+                  {t(MODE_INPUT_KEY[mode])}
+                </label>
+                <span className="flex-1" />
+                {packageMode && (
+                  <div className="w-[150px]">
+                    <Segmented
+                      value={inputUnit}
+                      onChange={(value) => {
+                        setInputUnit(value)
+                        setQtyInput('')
+                        setError(null)
+                        setLastSaved(null)
+                      }}
+                      ariaLabel={t('produk.stockUnit')}
+                      options={[
+                        { value: 'base', label: units.unit },
+                        { value: 'package', label: units.packageName ?? '' },
+                      ]}
+                    />
+                  </div>
+                )}
+              </div>
               <input
                 id="adjust-qty"
-                inputMode="numeric"
+                inputMode={inputUnit === 'package' && packageMode ? 'decimal' : 'numeric'}
                 value={qtyInput}
                 onChange={(event) => {
-                  setQtyInput(digitsOnly(event.target.value, 7))
+                  setQtyInput(
+                    inputUnit === 'package' && packageMode
+                      ? sanitizeDecimalInput(event.target.value, 7, 4)
+                      : digitsOnly(event.target.value, 7),
+                  )
                   setError(null)
                   setLastSaved(null)
                 }}
-                className={INPUT_CLASS}
+                className={`${INPUT_CLASS} mt-1.5`}
                 placeholder="0"
                 autoComplete="off"
               />
+              {inputUnit === 'package' && qtyInput !== '' && parsedQty !== null && parsedQty > 0 && (
+                <p className="mt-1 text-[11px] text-muted">
+                  {t('produk.unitConverted', {
+                    qty: formatQty(parsedQty, format.locale, 0),
+                    unit: units.unit,
+                  })}
+                </p>
+              )}
             </div>
 
             <div>
@@ -237,7 +293,9 @@ export function StockAdjustSheet({
                 role="alert"
                 className="rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-xs font-semibold text-danger"
               >
-                {t('produk.adjustNotEnough', { count: current })}
+                {t('produk.adjustNotEnough', {
+                  count: formatStockQty(current, units, format.locale),
+                })}
               </p>
             ) : problem === 'same' ? (
               <p
@@ -246,9 +304,22 @@ export function StockAdjustSheet({
               >
                 {t('produk.adjustSame')}
               </p>
+            ) : fractional ? (
+              <p
+                role="alert"
+                className="rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-xs font-semibold text-danger"
+              >
+                {t('produk.qtyFraction', {
+                  unit: units.packageName ?? units.unit,
+                  base: units.unit,
+                })}
+              </p>
             ) : after !== null ? (
               <p className="num rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-center text-[13px] font-extrabold text-ink">
-                {t('produk.adjustPreview', { before: current, after })}
+                {t('produk.adjustPreview', {
+                  before: formatStockQty(current, units, format.locale),
+                  after: formatStockQty(after, units, format.locale),
+                })}
               </p>
             ) : (
               <p className="text-[11px] leading-snug text-muted">{t('produk.adjustQtyHint')}</p>
@@ -269,7 +340,10 @@ export function StockAdjustSheet({
                 className="flex items-center gap-1.5 rounded-[12px] border-[1.5px] border-ink bg-icon-bg px-3 py-2 text-xs font-semibold text-ink"
               >
                 <Icon name="check" className="size-4 flex-none text-primary" />
-                {t('produk.adjustSaved', { before: lastSaved.before, after: lastSaved.after })}
+                {t('produk.adjustSaved', {
+                  before: formatStockQty(lastSaved.before, units, format.locale),
+                  after: formatStockQty(lastSaved.after, units, format.locale),
+                })}
               </p>
             )}
 
@@ -282,12 +356,13 @@ export function StockAdjustSheet({
               ) : (
                 <ul className="mt-1.5 space-y-1.5">
                   {history.map((row) => {
+                    const amount = formatStockQty(row.qty, units, format.locale)
                     const signed =
                       row.mode === 'tambah'
-                        ? `+${row.qty}`
+                        ? `+${amount}`
                         : row.mode === 'kurang'
-                          ? `−${row.qty}`
-                          : `= ${row.qty}`
+                          ? `−${amount}`
+                          : `= ${amount}`
                     return (
                       <li
                         key={row.id}
@@ -304,8 +379,8 @@ export function StockAdjustSheet({
                         <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[10.5px] text-muted">
                           <span className="num">
                             {t('produk.adjustPreview', {
-                              before: row.before_stock,
-                              after: row.after_stock,
+                              before: formatStockQty(row.before_stock, units, format.locale),
+                              after: formatStockQty(row.after_stock, units, format.locale),
                             })}
                           </span>
                           <span className="flex-none">

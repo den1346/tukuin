@@ -13,7 +13,9 @@
 ### Fitur
 
 - **Kasir cepat** — grid produk + pencarian + filter kategori, keranjang, diskon nominal atau persen, tipe pesanan (di tempat / bungkus) plus catatan meja atau nama.
+- **Daftar produk** — pencarian nama, barcode, atau kategori; tampil 20 produk per halaman dengan tombol **Muat lebih banyak** agar tetap ringan saat produk banyak.
 - **Tipe produk** — **Standar** (stok terbatas atau tak terbatas, cocok juga untuk jasa/pulsa) dan **Combo** (paket produk komponen yang tidak tampil di kasir; stok komponen dipotong sesuai porsi).
+- **Satuan & konversi kemasan** — tiap produk punya satuan dasar (g, ml, pcs) dan kemasan opsional (mis. 1 kg = 1000 g); kasir bisa jual per satuan dasar atau per kemasan, stok tampil pintar (1000 g → “1 kg”), input stok bisa dalam satuan dasar atau kemasan, dan porsi komponen combo dihitung bebas dalam satuan dasar (mis. 18 g).
 - **Sesuaikan stok** — tombol cepat per produk untuk **Tambah**, **Kurangi**, atau **Set (opname)** dengan catatan opsional dan riwayat penyesuaian; stok berubah tanpa mengubah omzet atau laba.
 - **Scan barcode** — kamera HP lewat `BarcodeDetector`, dengan fallback `zxing-wasm` yang di-bundle lokal (tanpa CDN).
 - **Pembayaran** — Tunai dengan hitung kembalian + metode lain yang bisa ditambah di Pengaturan (QRIS, Transfer, dll; tanpa kembalian).
@@ -21,6 +23,7 @@
 - **Laporan harian** — omzet, laba kotor (dari harga modal), jumlah transaksi, item terjual, produk terlaris, breakdown metode bayar, riwayat transaksi, dan pembatalan (void) yang mengembalikan stok.
 - **Keamanan** — PIN 4–6 digit untuk mengunci aplikasi.
 - **Bahasa** — Indonesia (bawaan) dan English.
+- **Format angka & mata uang** — pilih format angka Indonesia (`1.234.567,89`) atau Internasional (`1,234,567.89`) dan atur prefix mata uang (mis. `Rp`, `RM`, `$`; kosongkan untuk tanpa simbol) untuk semua harga, jumlah, stok, laporan, dan struk; tersimpan di backup.
 - **Panduan iPhone/iPad** — langkah memasang Tukuin ke Layar Utama, peringatan risiko penyimpanan iOS, dan layar ramah kalau browser belum didukung.
 - **Backup & restore** — unduh file `.sqlite` berisi semua data, pulihkan kapan saja; pengingat backup otomatis setelah ada penjualan.
 - **Backup ke Google Drive (opsional)** — hubungkan akun Google agar backup mingguan otomatis tersimpan di folder “Tukuin Backup” di Drive (10 file terbaru), dan pulihkan data langsung dari Drive.
@@ -120,7 +123,9 @@ Issue dan pull request dipersilakan. Sebelum mengirim PR, jalankan `npm run lint
 ### Features
 
 - Fast cashier screen with product grid, search, category filter, cart, amount/percent discount, order type (dine in / takeaway), and a table/name note.
+- Product list with search by name, barcode, or category; 20 products per page with a **Load more** button so large catalogs stay fast.
 - Product types: **Standard** (limited or unlimited stock, also fine for services/phone credit) and **Combo** (bundles of hidden component products; component stock is deducted by portion).
+- Units & packaging conversion: each product has a base unit (g, ml, pcs) and an optional package (e.g. 1 kg = 1000 g); sell by base unit or package at the till, smart stock display (1000 g → “1 kg”), stock input in base or package units, and free-form combo component portions in the component's base unit (e.g. 18 g).
 - Stock adjustment: a quick button per product to **Add**, **Reduce**, or **Set (opname)** with an optional note and adjustment history; stock changes without touching revenue or profit.
 - Barcode scanning via `BarcodeDetector` with a locally bundled `zxing-wasm` fallback.
 - Cash payments with change calculation plus custom non-cash methods (QRIS, transfer, …) configured in Settings.
@@ -128,6 +133,7 @@ Issue dan pull request dipersilakan. Sebelum mengirim PR, jalankan `npm run lint
 - Daily reports: revenue, gross profit, transaction count, items sold, best sellers, payment breakdown, transaction history, and void with stock restore.
 - 4–6 digit PIN app lock.
 - Indonesian (default) and English.
+- Number format & currency: choose Indonesian (`1.234.567,89`) or International (`1,234,567.89`) number formatting and set a currency prefix (e.g. `Rp`, `RM`, `$`; leave empty for no symbol) across prices, quantities, stock, reports, and receipts; stored in backups.
 - iPhone/iPad guide: steps to add Tukuin to the Home Screen, an iOS storage caveat, and a friendly screen when the browser isn't supported.
 - Backup & restore to a single `.sqlite` file, with backup reminders after sales.
 - Optional Google Drive backup: connect a Google account to keep weekly automatic backups in the “Tukuin Backup” folder on Drive (10 newest files) and restore straight from Drive.

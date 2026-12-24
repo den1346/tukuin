@@ -10,13 +10,22 @@ export type StockProduct = {
   id: number
   type: ProductType
   stock: number | null
+  unitFactor?: number
   parts?: ComboPart[]
 }
 
-// Availability shown on the till: stock for Standard, min(stock / portion) for Combo.
+function factorOf(product: StockProduct) {
+  const factor = product.unitFactor ?? 1
+  return Number.isFinite(factor) && factor >= 1 ? factor : 1
+}
+
+// Availability shown on the till: sellable Standard units, min(stock / portion) for Combo.
 // null means unlimited (Standard unlimited, or a Combo whose parts are all unlimited).
 export function availableStock(product: StockProduct): number | null {
-  if (product.type === 'standar') return product.stock
+  if (product.type === 'standar') {
+    if (product.stock === null) return null
+    return Math.floor(product.stock / factorOf(product))
+  }
   const parts = product.parts ?? []
   if (parts.length === 0) return 0
   let min: number | null = null
@@ -45,7 +54,8 @@ function comboDemand(
   return demand
 }
 
-// Maximum quantity of `product` that may sit in the cart, accounting for shared combo components.
+// Maximum selling units of `product` that may sit in the cart, accounting for shared combo
+// components (tracked in base units).
 export function cartMaxQty(
   product: StockProduct,
   cart: Record<number, number>,
@@ -53,29 +63,31 @@ export function cartMaxQty(
 ): number {
   if (product.type === 'standar') {
     if (product.stock === null) return Number.POSITIVE_INFINITY
-    return Math.max(0, product.stock - comboDemand(product.id, cart, byId))
+    const baseLeft = Math.max(0, product.stock - comboDemand(product.id, cart, byId))
+    return Math.floor(baseLeft / factorOf(product))
   }
   const parts = product.parts ?? []
   if (parts.length === 0) return 0
   let max = Number.POSITIVE_INFINITY
   for (const part of parts) {
     if (part.stock === null) continue
-    const other =
-      (cart[part.componentId] ?? 0) + comboDemand(part.componentId, cart, byId, product.id)
+    const component = byId.get(part.componentId)
+    const cartBase = (cart[part.componentId] ?? 0) * (component ? factorOf(component) : 1)
+    const other = cartBase + comboDemand(part.componentId, cart, byId, product.id)
     const allowed = Math.floor(Math.max(0, part.stock - other) / part.portion)
     if (allowed < max) max = allowed
   }
   return max
 }
 
-// How much to subtract from each tracked product when `lines` are sold:
-// Standard qty for itself, Combo qty * portion for each tracked component.
+// Base-unit amounts to subtract from each tracked product when `lines` are sold:
+// Standard qty * sell factor for itself, Combo qty * portion for each tracked component.
 export function stockDeductions(lines: { product: StockProduct; qty: number }[]) {
   const usage = new Map<number, number>()
   const add = (id: number, amount: number) => usage.set(id, (usage.get(id) ?? 0) + amount)
   for (const { product, qty } of lines) {
     if (product.type === 'standar') {
-      if (product.stock !== null) add(product.id, qty)
+      if (product.stock !== null) add(product.id, qty * factorOf(product))
     } else if (product.type === 'combo') {
       for (const part of product.parts ?? []) {
         if (part.stock !== null) add(part.componentId, qty * part.portion)

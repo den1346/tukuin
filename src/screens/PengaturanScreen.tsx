@@ -19,6 +19,7 @@ import {
 import type { DbInfo } from '../db/protocol'
 import {
   removePin,
+  saveFormatSettings,
   savePin,
   saveProfile,
   verifyStoredPin,
@@ -26,6 +27,12 @@ import {
   type StoreProfile,
 } from '../db/settings'
 import { useI18n, type TranslationKey } from '../i18n/context'
+import {
+  createFormatter,
+  MAX_CURRENCY_PREFIX_LENGTH,
+  normalizeCurrencyPrefix,
+  type NumberFormat,
+} from '../lib/format'
 import { DRIVE_ENABLED, DRIVE_EVENT } from '../lib/gdrive'
 import { detectDevice } from '../lib/platform'
 import { formatDateTime } from '../lib/receipt'
@@ -532,8 +539,14 @@ export function PengaturanScreen({
   onLockNow: () => void
   onRestored: (info: DbInfo) => Promise<void>
 }) {
-  const { lang, locale, setLang, t } = useI18n()
+  const { format, lang, locale, setFormatSettings, setLang, t } = useI18n()
   const device = detectDevice()
+  const [formatDraft, setFormatDraft] = useState<{
+    numberFormat: NumberFormat
+    currencyPrefix: string
+  } | null>(null)
+  const [savingFormat, setSavingFormat] = useState(false)
+  const [formatError, setFormatError] = useState(false)
   const [methods, setMethods] = useState<PaymentMethodRow[] | null>(null)
   const [methodsReload, setMethodsReload] = useState(0)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -655,6 +668,35 @@ export function PengaturanScreen({
     setToast(t(hasPin ? 'pengaturan.pinSaved' : 'pengaturan.pinRemoved'))
   }
 
+  const formatValue = formatDraft?.numberFormat ?? format.numberFormat
+  const formatPrefix = formatDraft?.currencyPrefix ?? format.currencyPrefix
+  const normalizedPrefix = normalizeCurrencyPrefix(formatPrefix)
+  const formatDirty =
+    formatValue !== format.numberFormat || normalizedPrefix !== format.currencyPrefix
+  const formatPreview = createFormatter(lang, {
+    numberFormat: formatValue,
+    currencyPrefix: normalizedPrefix,
+  })
+
+  const handleSaveFormat = async () => {
+    if (!formatDirty || savingFormat) return
+    setSavingFormat(true)
+    setFormatError(false)
+    try {
+      const saved = await saveFormatSettings({
+        numberFormat: formatValue,
+        currencyPrefix: normalizedPrefix,
+      })
+      setFormatSettings(saved)
+      setFormatDraft(null)
+      setSavingFormat(false)
+      setToast(t('pengaturan.formatSaved'))
+    } catch {
+      setSavingFormat(false)
+      setFormatError(true)
+    }
+  }
+
   const backupWhen = backupStatus?.lastBackupAt
     ? formatDateTime(backupStatus.lastBackupAt, locale)
     : ''
@@ -738,6 +780,8 @@ export function PengaturanScreen({
         return
       }
       await onRestored(result.info)
+      setFormatDraft(null)
+      setFormatError(false)
       setRestoring(false)
       setRestoreCandidate(null)
       setMethodsReload((value) => value + 1)
@@ -901,6 +945,90 @@ export function PengaturanScreen({
                 { value: 'en', label: 'EN' },
               ]}
             />
+          </div>
+        </Card>
+
+        <SectionLabel>{t('pengaturan.format')}</SectionLabel>
+        <Card>
+          <div className="space-y-3 p-3">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
+                  <Icon name="wallet" className="size-[17px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-semibold">
+                    {t('pengaturan.numberFormat')}
+                  </div>
+                  <div className="mt-px text-[11px] leading-snug text-muted">
+                    {t('pengaturan.numberFormatHint')}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2">
+                <Segmented
+                  value={formatValue}
+                  onChange={(value) => {
+                    setFormatDraft({ numberFormat: value, currencyPrefix: formatPrefix })
+                    setFormatError(false)
+                  }}
+                  ariaLabel={t('pengaturan.numberFormat')}
+                  options={[
+                    { value: 'id', label: '1.234.567,89' },
+                    { value: 'intl', label: '1,234,567.89' },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="currency-prefix"
+                className="mb-1.5 block text-[11.5px] font-bold text-ink"
+              >
+                {t('pengaturan.currencyPrefix')}
+              </label>
+              <input
+                id="currency-prefix"
+                value={formatPrefix}
+                onChange={(event) => {
+                  setFormatDraft({
+                    numberFormat: formatValue,
+                    currencyPrefix: event.target.value.slice(0, MAX_CURRENCY_PREFIX_LENGTH),
+                  })
+                  setFormatError(false)
+                }}
+                maxLength={MAX_CURRENCY_PREFIX_LENGTH}
+                className={INPUT_CLASS}
+                placeholder={t('pengaturan.currencyPrefixPh')}
+                autoComplete="off"
+              />
+              <p className="mt-1 text-[11px] leading-snug text-muted">
+                {t('pengaturan.currencyPrefixHint')}
+              </p>
+            </div>
+
+            <div className="num flex items-center justify-between gap-2 rounded-[12px] border-[1.5px] border-ink bg-surface-2 px-3 py-2.5">
+              <span className="text-[11px] font-semibold text-muted">
+                {t('pengaturan.formatPreview')}
+              </span>
+              <span className="text-[14px] font-extrabold text-ink">
+                {formatPreview.money(1234567)}
+              </span>
+            </div>
+
+            {formatError && (
+              <p
+                role="alert"
+                className="rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-xs font-semibold text-danger"
+              >
+                {t('pengaturan.formatSaveError')}
+              </p>
+            )}
+
+            <Button disabled={!formatDirty || savingFormat} onClick={handleSaveFormat}>
+              {savingFormat ? t('pengaturan.saving') : t('pengaturan.save')}
+            </Button>
           </div>
         </Card>
 

@@ -185,4 +185,28 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_stock_adjustments_created_at ON stock_adjustments (created_at);
     `,
   },
+  {
+    version: 4,
+    sql: `
+      ALTER TABLE products ADD COLUMN unit TEXT NOT NULL DEFAULT 'pcs'
+        CHECK (unit IN ('g', 'ml', 'pcs'));
+      ALTER TABLE products ADD COLUMN package_name TEXT;
+      ALTER TABLE products ADD COLUMN package_factor INTEGER
+        CHECK (package_factor IS NULL OR package_factor >= 2);
+      ALTER TABLE products ADD COLUMN sell_by_package INTEGER NOT NULL DEFAULT 0
+        CHECK (sell_by_package IN (0, 1));
+
+      ALTER TABLE transactions ADD COLUMN deductions_recorded INTEGER NOT NULL DEFAULT 0
+        CHECK (deductions_recorded IN (0, 1));
+
+      CREATE TABLE transaction_deductions (
+        transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        qty INTEGER NOT NULL CHECK (qty > 0),
+        PRIMARY KEY (transaction_id, product_id)
+      );
+
+      CREATE INDEX idx_transaction_deductions_product ON transaction_deductions (product_id);
+    `,
+  },
 ]

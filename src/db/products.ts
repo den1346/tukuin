@@ -1,6 +1,7 @@
 import { dbQuery, dbRun, dbTx } from './client'
 import type { SqlStatement } from './protocol'
 import type { ProductType } from '../lib/product'
+import { unitsFromRow, type BaseUnit } from '../lib/units'
 
 export type AdminProduct = {
   id: number
@@ -15,6 +16,10 @@ export type AdminProduct = {
   combo_count: number
   used_combos: string | null
   tampil_di_kasir: number
+  unit: BaseUnit
+  package_name: string | null
+  package_factor: number | null
+  sell_by_package: number
 }
 
 export type ComboComponent = {
@@ -22,6 +27,10 @@ export type ComboComponent = {
   name: string
   portion: number
   stock: number | null
+  unit: BaseUnit
+  package_name: string | null
+  package_factor: number | null
+  sell_by_package: number
 }
 
 export type ProductInput = {
@@ -34,6 +43,10 @@ export type ProductInput = {
   stock: number | null
   barcode: string | null
   tampilDiKasir: boolean
+  unit: BaseUnit
+  packageName: string | null
+  packageFactor: number | null
+  sellByPackage: boolean
   components: { component_id: number; portion: number }[]
 }
 
@@ -67,6 +80,7 @@ export async function listAdminProducts() {
     `SELECT
        p.id, p.name, p.type, p.price, p.cost, p.stock, p.barcode,
        p.category_id, p.tampil_di_kasir,
+       p.unit, p.package_name, p.package_factor, p.sell_by_package,
        c.name AS category_name,
        (SELECT COUNT(*) FROM combo_items ci WHERE ci.combo_id = p.id) AS combo_count,
        (${COMPONENT_USERS_OF_ROW_SQL}) AS used_combos
@@ -79,7 +93,8 @@ export async function listAdminProducts() {
 
 export async function listComboItems(comboId: number) {
   return dbQuery<ComboComponent>(
-    `SELECT ci.component_id, p.name, ci.portion, p.stock
+    `SELECT ci.component_id, p.name, ci.portion, p.stock,
+            p.unit, p.package_name, p.package_factor, p.sell_by_package
        FROM combo_items ci
        JOIN products p ON p.id = ci.component_id
       WHERE ci.combo_id = ?
@@ -113,7 +128,10 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
     const merged = new Map<number, number>()
     for (const item of input.components) {
       if (item.component_id === input.id) return { ok: false, code: 'invalid_component', detail: '' }
-      merged.set(item.component_id, Math.max(1, Math.floor(item.portion)))
+      merged.set(
+        item.component_id,
+        Math.max(1, Math.min(9_999_999, Math.floor(item.portion))),
+      )
     }
     for (const [component_id, portion] of merged) components.push({ component_id, portion })
   }
@@ -161,14 +179,39 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
   const price = Math.max(0, Math.round(input.price))
   const cost = Math.max(0, Math.round(input.cost))
   const stock = input.type === 'standar' ? input.stock : null
+  const units = unitsFromRow(
+    isCombo
+      ? { unit: 'pcs', package_name: null, package_factor: null, sell_by_package: 0 }
+      : {
+          unit: input.unit,
+          package_name: input.packageName,
+          package_factor: input.packageFactor,
+          sell_by_package: input.sellByPackage ? 1 : 0,
+        },
+  )
 
   const statements: SqlStatement[] = []
   if (input.id === null) {
     statements.push({
       kind: 'run',
-      sql: `INSERT INTO products (name, category_id, type, price, cost, stock, barcode, tampil_di_kasir)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [name, categoryId, input.type, price, cost, stock, barcode, input.tampilDiKasir ? 1 : 0],
+      sql: `INSERT INTO products
+              (name, category_id, type, price, cost, stock, barcode, tampil_di_kasir,
+               unit, package_name, package_factor, sell_by_package)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        name,
+        categoryId,
+        input.type,
+        price,
+        cost,
+        stock,
+        barcode,
+        input.tampilDiKasir ? 1 : 0,
+        units.unit,
+        units.packageName,
+        units.packageFactor,
+        units.sellByPackage ? 1 : 0,
+      ],
     })
     for (const item of components) {
       statements.push({
@@ -184,6 +227,7 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
       sql: `UPDATE products
                SET name = ?, category_id = ?, type = ?, price = ?, cost = ?, stock = ?,
                    barcode = ?, tampil_di_kasir = ?,
+                   unit = ?, package_name = ?, package_factor = ?, sell_by_package = ?,
                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
              WHERE id = ?`,
       params: [
@@ -195,6 +239,10 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
         stock,
         barcode,
         input.tampilDiKasir ? 1 : 0,
+        units.unit,
+        units.packageName,
+        units.packageFactor,
+        units.sellByPackage ? 1 : 0,
         input.id,
       ],
     })

@@ -8,11 +8,19 @@ import { createSale, type OrderType } from '../db/sales'
 import type { StoreProfile } from '../db/settings'
 import { useI18n } from '../i18n/context'
 import { computeDiscount, type DiscountType } from '../lib/cart'
-import { formatMoney } from '../lib/format'
+import { groupDigits } from '../lib/format'
 import { DRIVE_EVENT } from '../lib/gdrive'
 import { TYPE_TINT, initialOf, type ProductType } from '../lib/product'
 import { orderLabelText, type ReceiptData } from '../lib/receipt'
 import { availableStock, cartMaxQty, type ComboPart, type StockProduct } from '../lib/stock'
+import {
+  formatStockQty,
+  itemNameWithUnit,
+  sellFactor,
+  sellUnitLabel,
+  unitsFromRow,
+  type ProductUnits,
+} from '../lib/units'
 import { PaymentSheet, ReceiptSheet, type PaymentMethod, type PayOutcome } from './KasirCheckout'
 
 type KasirProduct = StockProduct & {
@@ -20,6 +28,7 @@ type KasirProduct = StockProduct & {
   price: number
   barcode: string | null
   category_id: number | null
+  units: ProductUnits
   parts: ComboPart[]
 }
 type ProductRow = {
@@ -30,6 +39,10 @@ type ProductRow = {
   stock: number | null
   barcode: string | null
   category_id: number | null
+  unit: string
+  package_name: string | null
+  package_factor: number | null
+  sell_by_package: number
 }
 type ComboPartRow = {
   combo_id: number
@@ -46,17 +59,16 @@ const SHEET_INPUT =
 function ProductCard({
   product,
   qty,
-  locale,
   onAdd,
 }: {
   product: KasirProduct
   qty: number
-  locale: string
   onAdd: (product: KasirProduct) => void
 }) {
-  const { t } = useI18n()
+  const { format, t } = useI18n()
   const stock = availableStock(product)
   const out = stock !== null && stock <= 0
+  const sellLabel = sellUnitLabel(product.units)
 
   let badge: ReactNode
   if (stock === null) {
@@ -64,9 +76,13 @@ function ProductCard({
   } else if (stock <= 0) {
     badge = <span className="text-[10.5px] font-bold text-danger">{t('kasir.stockOut')}</span>
   } else {
+    const stockText =
+      product.type === 'combo' || (product.units.unit === 'pcs' && !product.units.packageName)
+        ? format.count(stock)
+        : formatStockQty(stock * (product.unitFactor ?? 1), product.units, format.locale)
     badge = (
       <span className={`text-[10.5px] ${stock <= 5 ? 'font-bold text-danger' : 'text-muted'}`}>
-        {t('kasir.stock', { count: stock })}
+        {t('kasir.stock', { count: stockText })}
       </span>
     )
   }
@@ -93,7 +109,10 @@ function ProductCard({
       </span>
       <span className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5">
         <span className="font-display text-[14px] font-extrabold tracking-[-.01em]">
-          {formatMoney(product.price, locale)}
+          {format.money(product.price)}
+          {sellLabel !== 'pcs' && (
+            <span className="text-[9.5px] font-bold text-muted">/{sellLabel}</span>
+          )}
         </span>
         {badge}
       </span>
@@ -142,7 +161,7 @@ function CartSheet({
   onOrderNote: (value: string) => void
   onCheckout: () => void
 }) {
-  const { locale, t } = useI18n()
+  const { format, t } = useI18n()
   const [orderOpen, setOrderOpen] = useState(false)
 
   useEffect(() => {
@@ -176,7 +195,7 @@ function CartSheet({
         <div className="flex flex-none items-center gap-2 px-4 pt-3.5 pb-2">
           <h3 className="font-display text-[17px] font-extrabold">{t('kasir.cartTitle')}</h3>
           <span className="text-[11.5px] text-muted">
-            {t('kasir.items', { count: itemCount })}
+            {t('kasir.items', { count: format.count(itemCount) })}
           </span>
           <span className="flex-1" />
           <button
@@ -259,7 +278,8 @@ function CartSheet({
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold">{product.name}</div>
                   <div className="num mt-px text-[11px] text-muted">
-                    {formatMoney(product.price, locale)}
+                    {format.money(product.price)}
+                    {sellUnitLabel(product.units) !== 'pcs' && `/${sellUnitLabel(product.units)}`}
                   </div>
                 </div>
                 <div className="flex flex-none items-center overflow-hidden rounded-full border-[1.5px] border-ink bg-surface">
@@ -285,7 +305,7 @@ function CartSheet({
                   </button>
                 </div>
                 <div className="num flex-none text-right text-[12.5px] font-bold whitespace-nowrap">
-                  {formatMoney(product.price * qty, locale)}
+                  {format.money(product.price * qty)}
                 </div>
               </div>
             ))}
@@ -305,11 +325,15 @@ function CartSheet({
               ]}
             />
             <div className="flex h-[38px] min-w-0 flex-1 items-center gap-1 rounded-[12px] border-[1.5px] border-ink bg-surface px-2.5">
-              {discountType === 'nominal' && (
-                <span className="text-[12px] font-bold text-muted">Rp</span>
+              {discountType === 'nominal' && format.currencyPrefix && (
+                <span className="text-[12px] font-bold text-muted">{format.currencyPrefix}</span>
               )}
               <input
-                value={discountInput}
+                value={
+                  discountType === 'nominal'
+                    ? groupDigits(discountInput, format.locale)
+                    : discountInput
+                }
                 onChange={(event) => onDiscountInput(event.target.value)}
                 inputMode="numeric"
                 placeholder="0"
@@ -325,24 +349,24 @@ function CartSheet({
           <div className="mt-3.5 border-t border-dashed border-muted/60 pt-2.5">
             <div className="flex justify-between py-0.5 text-[12.5px] text-muted">
               <span>{t('kasir.subtotal')}</span>
-              <span className="num font-semibold text-ink">{formatMoney(subtotal, locale)}</span>
+              <span className="num font-semibold text-ink">{format.money(subtotal)}</span>
             </div>
             {discountAmount > 0 && (
               <div className="flex justify-between py-0.5 text-[12.5px] text-muted">
                 <span>{discountLabel}</span>
-                <span className="num">−{formatMoney(discountAmount, locale)}</span>
+                <span className="num">−{format.money(discountAmount)}</span>
               </div>
             )}
             <div className="flex items-baseline justify-between pt-1.5 text-[17px] font-extrabold">
               <span>{t('kasir.total')}</span>
-              <span className="num">{formatMoney(total, locale)}</span>
+              <span className="num">{format.money(total)}</span>
             </div>
           </div>
         </div>
 
         <div className="flex-none border-t-[1.5px] border-ink bg-bg px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
           <Button icon="wallet" onClick={onCheckout}>
-            {t('kasir.pay')} · {formatMoney(total, locale)}
+            {t('kasir.pay')} · {format.money(total)}
           </Button>
         </div>
       </div>
@@ -357,7 +381,7 @@ export function KasirScreen({
   profile: StoreProfile
   onOpenBackup: () => void
 }) {
-  const { locale, t } = useI18n()
+  const { format, t } = useI18n()
   const [products, setProducts] = useState<KasirProduct[] | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [query, setQuery] = useState('')
@@ -404,7 +428,8 @@ export function KasirScreen({
     )
     Promise.all([
       dbQuery<ProductRow>(
-        `SELECT id, name, type, price, stock, barcode, category_id
+        `SELECT id, name, type, price, stock, barcode, category_id,
+                unit, package_name, package_factor, sell_by_package
          FROM products
          WHERE active = 1 AND tampil_di_kasir = 1
          ORDER BY name COLLATE NOCASE`,
@@ -438,7 +463,23 @@ export function KasirScreen({
           })
           partsByCombo.set(row.combo_id, parts)
         }
-        setProducts(productRows.map((row) => ({ ...row, parts: partsByCombo.get(row.id) ?? [] })))
+        setProducts(
+          productRows.map((row) => {
+            const units = unitsFromRow(row)
+            return {
+              id: row.id,
+              name: row.name,
+              type: row.type,
+              price: row.price,
+              stock: row.stock,
+              barcode: row.barcode,
+              category_id: row.category_id,
+              units,
+              unitFactor: sellFactor(units),
+              parts: partsByCombo.get(row.id) ?? [],
+            }
+          }),
+        )
         setCategories(categoryRows)
       },
       () => {
@@ -560,7 +601,7 @@ export function KasirScreen({
       storeWa: profile.wa,
       footer: profile.receiptFooter,
       items: items.map(({ product, qty }) => ({
-        name: product.name,
+        name: itemNameWithUnit(product.name, product.units),
         qty,
         price: product.price,
         subtotal: product.price * qty,
@@ -712,7 +753,6 @@ export function KasirScreen({
                 key={product.id}
                 product={product}
                 qty={cart[product.id] ?? 0}
-                locale={locale}
                 onAdd={addToCart}
               />
             ))}
@@ -724,10 +764,10 @@ export function KasirScreen({
         <div className="mx-3.5 mb-2.5 flex flex-none items-center justify-between gap-2.5 rounded-[22px] border-[1.5px] border-ink bg-ink p-2 pl-[18px] text-on-primary">
           <div className="min-w-0 leading-tight">
             <div className="text-[11px] opacity-70">
-              {t('kasir.items', { count: itemCount })}
+              {t('kasir.items', { count: format.count(itemCount) })}
             </div>
             <div className="num text-base font-extrabold tracking-[-.01em]">
-              {formatMoney(total, locale)}
+              {format.money(total)}
             </div>
           </div>
           <button

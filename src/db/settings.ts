@@ -1,3 +1,8 @@
+import {
+  DEFAULT_CURRENCY_PREFIX,
+  normalizeCurrencyPrefix,
+  type FormatSettings,
+} from '../lib/format'
 import { hashPin, verifyPin } from '../lib/pin'
 import { dbQuery, dbRun, dbTx } from './client'
 import type { SqlStatement } from './protocol'
@@ -10,6 +15,8 @@ export const SETTING_KEYS = {
   receiptFooter: 'receipt_footer',
   pinHash: 'pin_hash',
   lastBackupAt: 'last_backup_at',
+  numberFormat: 'number_format',
+  currencyPrefix: 'currency_prefix',
 } as const
 
 export type StoreProfile = {
@@ -23,6 +30,7 @@ export type SetupState = {
   done: boolean
   profile: StoreProfile
   hasPin: boolean
+  format: FormatSettings
 }
 
 type SettingRow = { key: string; value: string }
@@ -31,6 +39,9 @@ export async function loadSetupState(): Promise<SetupState> {
   const rows = await dbQuery<SettingRow>('SELECT key, value FROM settings')
   const data: Record<string, string> = {}
   for (const row of rows) data[row.key] = row.value
+  const rawNumberFormat = data[SETTING_KEYS.numberFormat]
+  const numberFormat =
+    rawNumberFormat === 'id' || rawNumberFormat === 'intl' ? rawNumberFormat : null
   return {
     done: data[SETTING_KEYS.setupDone] === '1',
     hasPin: Boolean(data[SETTING_KEYS.pinHash]),
@@ -39,6 +50,12 @@ export async function loadSetupState(): Promise<SetupState> {
       address: data[SETTING_KEYS.storeAddress] ?? '',
       wa: data[SETTING_KEYS.storeWa] ?? '',
       receiptFooter: data[SETTING_KEYS.receiptFooter] ?? '',
+    },
+    format: {
+      numberFormat,
+      currencyPrefix: normalizeCurrencyPrefix(
+        data[SETTING_KEYS.currencyPrefix] ?? DEFAULT_CURRENCY_PREFIX,
+      ),
     },
   }
 }
@@ -75,6 +92,31 @@ export async function saveInitialSetup(profile: StoreProfile, pin: string | null
   if (pin) statements.push(upsertSetting(SETTING_KEYS.pinHash, await hashPin(pin)))
   statements.push(upsertSetting(SETTING_KEYS.setupDone, '1'))
   await dbTx(statements)
+}
+
+export async function saveFormatSettings(settings: FormatSettings): Promise<FormatSettings> {
+  const numberFormat =
+    settings.numberFormat === 'id' || settings.numberFormat === 'intl'
+      ? settings.numberFormat
+      : null
+  const normalized: FormatSettings = {
+    numberFormat,
+    currencyPrefix: normalizeCurrencyPrefix(settings.currencyPrefix),
+  }
+  const statements: SqlStatement[] = [
+    upsertSetting(SETTING_KEYS.currencyPrefix, normalized.currencyPrefix),
+  ]
+  if (normalized.numberFormat) {
+    statements.push(upsertSetting(SETTING_KEYS.numberFormat, normalized.numberFormat))
+  } else {
+    statements.push({
+      kind: 'run',
+      sql: 'DELETE FROM settings WHERE key = ?',
+      params: [SETTING_KEYS.numberFormat],
+    })
+  }
+  await dbTx(statements)
+  return normalized
 }
 
 export async function saveProfile(profile: StoreProfile): Promise<StoreProfile> {

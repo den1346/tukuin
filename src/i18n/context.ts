@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { FormatSettings, Formatter } from '../lib/format'
 import en from '../locales/en.json'
 import id from '../locales/id.json'
 
@@ -27,6 +28,9 @@ export type I18nValue = {
   locale: string
   setLang: (lang: Lang) => void
   t: (key: TranslationKey, vars?: TranslationVars) => string
+  format: Formatter
+  formatSettings: FormatSettings
+  setFormatSettings: (settings: FormatSettings) => void
 }
 
 export const I18nContext = createContext<I18nValue | null>(null)

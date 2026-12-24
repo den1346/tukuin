@@ -34,7 +34,7 @@ function AppFrame({ children }: { children: ReactNode }) {
 }
 
 function App() {
-  const { t } = useI18n()
+  const { formatSettings, setFormatSettings, t } = useI18n()
   const { needRefresh, updating, applyUpdate } = usePwaUpdate()
   const [tab, setTab] = useState<TabId>('kasir')
   const [unlocked, setUnlocked] = useState(false)
@@ -91,6 +91,7 @@ function App() {
         const info = await initDb()
         const setup = await loadSetupState()
         if (cancelled) return
+        setFormatSettings(setup.format)
         setBoot(setup.done ? { status: 'ready', info, setup } : { status: 'setup', info })
       } catch (error) {
         if (!cancelled) {
@@ -111,7 +112,7 @@ function App() {
       cancelled = true
       release?.()
     }
-  }, [attempt, device.supported])
+  }, [attempt, device.supported, setFormatSettings])
 
   const autoBackupReady = boot.status === 'ready' && (!boot.setup.hasPin || unlocked)
 
@@ -208,7 +209,11 @@ function App() {
     return (
       <SetupScreen
         onComplete={(profile, hasPin) =>
-          setBoot({ status: 'ready', info, setup: { done: true, profile, hasPin } })
+          setBoot({
+            status: 'ready',
+            info,
+            setup: { done: true, profile, hasPin, format: formatSettings },
+          })
         }
       />
     )
@@ -235,6 +240,7 @@ function App() {
 
   const handleRestored = async (info: DbInfo) => {
     const setup = await loadSetupState()
+    setFormatSettings(setup.format)
     setBoot(setup.done ? { status: 'ready', info, setup } : { status: 'setup', info })
   }
 

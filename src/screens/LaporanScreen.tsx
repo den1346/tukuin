@@ -10,7 +10,6 @@ import {
   type TransactionSummary,
 } from '../db/sales'
 import { useI18n } from '../i18n/context'
-import { formatCount, formatMoney } from '../lib/format'
 import { discountLabel, formatDateTime, orderLabelText } from '../lib/receipt'
 
 const SHEET =
@@ -48,7 +47,7 @@ const EMPTY_REPORT: DailyReport = {
 }
 
 function HistoryRow({ row, onOpen }: { row: TransactionSummary; onOpen: () => void }) {
-  const { locale, t } = useI18n()
+  const { format, locale, t } = useI18n()
   const isVoid = row.status === 'void'
   return (
     <button
@@ -70,7 +69,7 @@ function HistoryRow({ row, onOpen }: { row: TransactionSummary; onOpen: () => vo
         </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted">
           {formatTime(row.createdAt, locale)} · {row.paymentMethodName} ·{' '}
-          {t('laporan.itemCount', { count: row.itemCount })}
+          {t('laporan.itemCount', { count: format.count(row.itemCount) })}
         </span>
       </span>
       <span
@@ -78,7 +77,7 @@ function HistoryRow({ row, onOpen }: { row: TransactionSummary; onOpen: () => vo
           isVoid ? 'text-muted line-through' : ''
         }`}
       >
-        {formatMoney(row.total, locale)}
+        {format.money(row.total)}
       </span>
       <Icon name="chev" className="size-4 flex-none text-muted" />
     </button>
@@ -94,7 +93,7 @@ function TransactionSheet({
   onClose: () => void
   onVoided: () => void
 }) {
-  const { locale, t } = useI18n()
+  const { format, locale, t } = useI18n()
   const [detail, setDetail] = useState<TransactionDetail | null>(null)
   const [missing, setMissing] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -150,7 +149,7 @@ function TransactionSheet({
   const order = detail
     ? orderLabelText(detail.orderLabelType, detail.orderLabel, t)
     : null
-  const money = (amount: number) => formatMoney(amount, locale)
+  const money = format.money
 
   return (
     <div
@@ -244,7 +243,7 @@ function TransactionSheet({
                         <span className="block leading-snug font-semibold">{item.name}</span>
                         {item.qty > 1 && (
                           <span className="num block text-[10.5px] text-muted">
-                            {money(item.price)} × {item.qty}
+                            {money(item.price)} × {format.count(item.qty)}
                           </span>
                         )}
                       </span>
@@ -340,7 +339,7 @@ function TransactionSheet({
 }
 
 export function LaporanScreen() {
-  const { locale, t } = useI18n()
+  const { format, locale, t } = useI18n()
   const [todayStart, setTodayStart] = useState(() => startOfDay(new Date()).getTime())
   const [day, setDay] = useState(() => startOfDay(new Date()))
   const [data, setData] = useState<{ key: string; report: DailyReport } | null>(null)
@@ -399,12 +398,12 @@ export function LaporanScreen() {
 
   const summary = report?.summary ?? { trx: 0, revenue: 0, profit: 0, itemsSold: 0 }
   const stats = [
-    { label: t('laporan.grossProfit'), value: formatMoney(summary.profit, locale) },
-    { label: t('laporan.trx'), value: formatCount(summary.trx, locale) },
-    { label: t('laporan.itemsSold'), value: formatCount(summary.itemsSold, locale) },
+    { label: t('laporan.grossProfit'), value: format.money(summary.profit) },
+    { label: t('laporan.trx'), value: format.count(summary.trx) },
+    { label: t('laporan.itemsSold'), value: format.count(summary.itemsSold) },
     {
       label: t('laporan.avgTrx'),
-      value: formatMoney(summary.trx > 0 ? Math.round(summary.revenue / summary.trx) : 0, locale),
+      value: format.money(summary.trx > 0 ? Math.round(summary.revenue / summary.trx) : 0),
     },
   ]
 
@@ -451,11 +450,11 @@ export function LaporanScreen() {
             </span>
           </div>
           <div className="num mt-1.5 font-display text-3xl leading-tight font-extrabold">
-            {formatMoney(summary.revenue, locale)}
+            {format.money(summary.revenue)}
           </div>
           <div className="mt-1 text-[11px] text-on-primary/80">
             {summary.trx > 0
-              ? t('laporan.trxCount', { count: summary.trx })
+              ? t('laporan.trxCount', { count: format.count(summary.trx) })
               : isToday
                 ? t('laporan.emptyToday')
                 : t('laporan.emptyDay')}
@@ -485,11 +484,11 @@ export function LaporanScreen() {
                   <div className="min-w-0">
                     <div className="truncate text-[12.5px] font-semibold">{row.name}</div>
                     <div className="text-[10.5px] text-muted">
-                      {t('laporan.trxCount', { count: row.trx })}
+                      {t('laporan.trxCount', { count: format.count(row.trx) })}
                     </div>
                   </div>
                   <span className="num text-[13px] font-bold">
-                    {formatMoney(row.total, locale)}
+                    {format.money(row.total)}
                   </span>
                 </li>
               ))}
@@ -514,11 +513,11 @@ export function LaporanScreen() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[12.5px] font-semibold">{row.name}</div>
                     <div className="text-[10.5px] text-muted">
-                      {t('laporan.soldCount', { count: row.qty })}
+                      {t('laporan.soldCount', { count: format.count(row.qty) })}
                     </div>
                   </div>
                   <span className="num text-[12.5px] font-bold">
-                    {formatMoney(row.revenue, locale)}
+                    {format.money(row.revenue)}
                   </span>
                 </li>
               ))}

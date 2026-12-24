@@ -1,7 +1,7 @@
 import type { OrderLabelType } from '../db/sales'
 import type { TranslationKey, TranslationVars } from '../i18n/context'
 import type { DiscountType } from './cart'
-import { formatMoney } from './format'
+import type { Formatter } from './format'
 
 export type ReceiptItem = { name: string; qty: number; price: number; subtotal: number }
 
@@ -52,8 +52,13 @@ export function discountLabel(
     : t('kasir.discount')
 }
 
-export function buildReceiptText(data: ReceiptData, locale: string, t: Translate) {
-  const money = (amount: number) => formatMoney(amount, locale)
+export function buildReceiptText(
+  data: ReceiptData,
+  locale: string,
+  format: Formatter,
+  t: Translate,
+) {
+  const money = format.money
   const lines: string[] = [data.storeName]
   if (data.storeAddress) lines.push(data.storeAddress)
   if (data.storeWa) lines.push(`WA ${data.storeWa}`)

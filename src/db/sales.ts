@@ -3,6 +3,7 @@ import type { SqlStatement } from './protocol'
 import { computeDiscount, type DiscountType } from '../lib/cart'
 import type { ProductType } from '../lib/product'
 import { stockDeductions, type ComboPart, type StockProduct } from '../lib/stock'
+import { itemNameWithUnit, sellFactor, unitsFromRow } from '../lib/units'
 
 export type OrderType = 'dinein' | 'takeaway'
 export type OrderLabelType = OrderType | 'custom'
@@ -42,6 +43,10 @@ type SaleProductRow = {
   cost: number
   stock: number | null
   active: number
+  unit: string
+  package_name: string | null
+  package_factor: number | null
+  sell_by_package: number
 }
 
 function placeholders(count: number) {
@@ -66,7 +71,8 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
   const ids = [...merged.keys()]
 
   const productRows = await dbQuery<SaleProductRow>(
-    `SELECT id, name, type, price, cost, stock, active
+    `SELECT id, name, type, price, cost, stock, active,
+            unit, package_name, package_factor, sell_by_package
        FROM products
       WHERE id IN (${placeholders(ids.length)})`,
     ids,
@@ -81,9 +87,14 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
 
   const stockById = new Map<number, number | null>()
   const nameById = new Map<number, string>()
+  const factorById = new Map<number, number>()
+  const itemNameById = new Map<number, string>()
   for (const row of productRows) {
     stockById.set(row.id, row.stock)
     nameById.set(row.id, row.name)
+    const units = unitsFromRow(row)
+    factorById.set(row.id, sellFactor(units))
+    itemNameById.set(row.id, itemNameWithUnit(row.name, units))
   }
 
   const partsByCombo = new Map<number, ComboPart[]>()
@@ -124,6 +135,7 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
         id: product.id,
         type: product.type,
         stock: product.stock,
+        unitFactor: factorById.get(id) ?? 1,
         parts: partsByCombo.get(product.id) ?? [],
       },
       qty: merged.get(id)!,
@@ -168,8 +180,9 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
       kind: 'run',
       sql: `INSERT INTO transactions
               (code, subtotal, discount_type, discount_value, discount_amount, total,
-               payment_method_id, payment_method_name, paid, change, order_label_type, order_label)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               payment_method_id, payment_method_name, paid, change, order_label_type, order_label,
+               deductions_recorded)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       params: [
         code,
         subtotal,
@@ -194,10 +207,24 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
       sql: `INSERT INTO transaction_items
               (transaction_id, product_id, name, type, price, cost, qty, subtotal)
             VALUES ((SELECT MAX(id) FROM transactions), ?, ?, ?, ?, ?, ?, ?)`,
-      params: [product.id, product.name, product.type, product.price, product.cost, qty, product.price * qty],
+      params: [
+        product.id,
+        itemNameById.get(id) ?? product.name,
+        product.type,
+        product.price,
+        product.cost,
+        qty,
+        product.price * qty,
+      ],
     })
   }
   for (const [productId, amount] of usage) {
+    statements.push({
+      kind: 'run',
+      sql: `INSERT INTO transaction_deductions (transaction_id, product_id, qty)
+            VALUES ((SELECT MAX(id) FROM transactions), ?, ?)`,
+      params: [productId, amount],
+    })
     statements.push({
       kind: 'run',
       sql: `UPDATE products
@@ -368,99 +395,120 @@ export type VoidResult =
   | { ok: false; code: 'not_found' | 'already_void' }
 
 export async function voidSale(id: number): Promise<VoidResult> {
-  const rows = await dbQuery<{ id: number; status: string }>(
-    `SELECT id, status FROM transactions WHERE id = ?`,
+  const rows = await dbQuery<{ id: number; status: string; deductions_recorded: number }>(
+    `SELECT id, status, deductions_recorded FROM transactions WHERE id = ?`,
     [id],
   )
   const tx = rows[0]
   if (!tx) return { ok: false, code: 'not_found' }
   if (tx.status !== 'paid') return { ok: false, code: 'already_void' }
 
-  const items = await dbQuery<{ productId: number | null; type: ProductType; qty: number }>(
-    `SELECT product_id AS productId, type, qty
-       FROM transaction_items
-      WHERE transaction_id = ?`,
-    [id],
-  )
-  const productIds = [
-    ...new Set(
-      items
-        .map((item) => item.productId)
-        .filter((value): value is number => value !== null),
-    ),
-  ]
-  const existing = new Set<number>()
-  const stockById = new Map<number, number | null>()
-  if (productIds.length > 0) {
-    const productRows = await dbQuery<{ id: number; stock: number | null }>(
-      `SELECT id, stock FROM products WHERE id IN (${placeholders(productIds.length)})`,
-      productIds,
-    )
-    for (const row of productRows) {
-      existing.add(row.id)
-      stockById.set(row.id, row.stock)
-    }
-  }
-
-  const comboIds = [
-    ...new Set(
-      items
-        .filter((item) => item.type === 'combo' && item.productId !== null && existing.has(item.productId))
-        .map((item) => item.productId as number),
-    ),
-  ]
-  const partsByCombo = new Map<number, ComboPart[]>()
-  if (comboIds.length > 0) {
-    const partRows = await dbQuery<{ combo_id: number; component_id: number; portion: number }>(
-      `SELECT combo_id, component_id, portion
-         FROM combo_items
-        WHERE combo_id IN (${placeholders(comboIds.length)})`,
-      comboIds,
-    )
-    const componentIds = [...new Set(partRows.map((row) => row.component_id))]
-    if (componentIds.length > 0) {
-      const componentRows = await dbQuery<{ id: number; stock: number | null }>(
-        `SELECT id, stock FROM products WHERE id IN (${placeholders(componentIds.length)})`,
-        componentIds,
-      )
-      for (const row of componentRows) stockById.set(row.id, row.stock)
-    }
-    for (const row of partRows) {
-      const parts = partsByCombo.get(row.combo_id) ?? []
-      parts.push({
-        componentId: row.component_id,
-        portion: row.portion,
-        stock: stockById.get(row.component_id) ?? null,
-      })
-      partsByCombo.set(row.combo_id, parts)
-    }
-  }
-
-  const lines: { product: StockProduct; qty: number }[] = []
-  for (const item of items) {
-    if (item.productId === null || !existing.has(item.productId)) continue
-    lines.push({
-      product: {
-        id: item.productId,
-        type: item.type,
-        stock: stockById.get(item.productId) ?? null,
-        parts: partsByCombo.get(item.productId) ?? [],
-      },
-      qty: item.qty,
-    })
-  }
-  const usage = stockDeductions(lines)
-
   const statements: SqlStatement[] = []
-  for (const [productId, amount] of usage) {
-    statements.push({
-      kind: 'run',
-      sql: `UPDATE products
-               SET stock = stock + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             WHERE id = ? AND stock IS NOT NULL`,
-      params: [amount, productId],
-    })
+
+  if (tx.deductions_recorded === 1) {
+    const deductionRows = await dbQuery<{ productId: number; qty: number }>(
+      `SELECT product_id AS productId, qty
+         FROM transaction_deductions
+        WHERE transaction_id = ?`,
+      [id],
+    )
+    for (const row of deductionRows) {
+      statements.push({
+        kind: 'run',
+        sql: `UPDATE products
+                 SET stock = stock + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               WHERE id = ? AND stock IS NOT NULL`,
+        params: [row.qty, row.productId],
+      })
+    }
+  } else {
+    const items = await dbQuery<{ productId: number | null; type: ProductType; qty: number }>(
+      `SELECT product_id AS productId, type, qty
+         FROM transaction_items
+        WHERE transaction_id = ?`,
+      [id],
+    )
+    const productIds = [
+      ...new Set(
+        items
+          .map((item) => item.productId)
+          .filter((value): value is number => value !== null),
+      ),
+    ]
+    const existing = new Set<number>()
+    const stockById = new Map<number, number | null>()
+    if (productIds.length > 0) {
+      const productRows = await dbQuery<{ id: number; stock: number | null }>(
+        `SELECT id, stock FROM products WHERE id IN (${placeholders(productIds.length)})`,
+        productIds,
+      )
+      for (const row of productRows) {
+        existing.add(row.id)
+        stockById.set(row.id, row.stock)
+      }
+    }
+
+    const comboIds = [
+      ...new Set(
+        items
+          .filter(
+            (item) => item.type === 'combo' && item.productId !== null && existing.has(item.productId),
+          )
+          .map((item) => item.productId as number),
+      ),
+    ]
+    const partsByCombo = new Map<number, ComboPart[]>()
+    if (comboIds.length > 0) {
+      const partRows = await dbQuery<{ combo_id: number; component_id: number; portion: number }>(
+        `SELECT combo_id, component_id, portion
+           FROM combo_items
+          WHERE combo_id IN (${placeholders(comboIds.length)})`,
+        comboIds,
+      )
+      const componentIds = [...new Set(partRows.map((row) => row.component_id))]
+      if (componentIds.length > 0) {
+        const componentRows = await dbQuery<{ id: number; stock: number | null }>(
+          `SELECT id, stock FROM products WHERE id IN (${placeholders(componentIds.length)})`,
+          componentIds,
+        )
+        for (const row of componentRows) stockById.set(row.id, row.stock)
+      }
+      for (const row of partRows) {
+        const parts = partsByCombo.get(row.combo_id) ?? []
+        parts.push({
+          componentId: row.component_id,
+          portion: row.portion,
+          stock: stockById.get(row.component_id) ?? null,
+        })
+        partsByCombo.set(row.combo_id, parts)
+      }
+    }
+
+    const lines: { product: StockProduct; qty: number }[] = []
+    for (const item of items) {
+      if (item.productId === null || !existing.has(item.productId)) continue
+      lines.push({
+        product: {
+          id: item.productId,
+          type: item.type,
+          stock: stockById.get(item.productId) ?? null,
+          parts: partsByCombo.get(item.productId) ?? [],
+        },
+        qty: item.qty,
+      })
+    }
+    const usage = stockDeductions(lines)
+    for (const [productId, amount] of usage) {
+      statements.push({
+        kind: 'run',
+        sql: `UPDATE products
+                 SET stock = stock + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               WHERE id = ? AND stock IS NOT NULL`,
+        params: [amount, productId],
+      })
+    }
   }
+
   statements.push({
     kind: 'run',
     sql: `UPDATE transactions

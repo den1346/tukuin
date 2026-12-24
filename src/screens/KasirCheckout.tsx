@@ -3,7 +3,6 @@ import { Icon } from '../components/Icon'
 import { Button, Chip, IconButton } from '../components/ui'
 import { dbQuery } from '../db/client'
 import { useI18n } from '../i18n/context'
-import { formatCount, formatMoney } from '../lib/format'
 import {
   buildReceiptText,
   discountLabel,
@@ -45,7 +44,7 @@ export function PaymentSheet({
   onClose: () => void
   onPay: (method: PaymentMethod, paid: number) => Promise<PayOutcome>
 }) {
-  const { locale, t } = useI18n()
+  const { format, t } = useI18n()
   const [methods, setMethods] = useState<MethodRow[] | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [paidInput, setPaidInput] = useState('')
@@ -145,7 +144,7 @@ export function PaymentSheet({
           <div className="flex items-center justify-between gap-2 rounded-[16px] border-[1.5px] border-ink bg-ink px-4 py-3 text-on-primary">
             <span className="text-[12px] opacity-75">{t('kasir.payTotal')}</span>
             <span className="num text-[20px] font-extrabold tracking-[-.01em]">
-              {formatMoney(total, locale)}
+              {format.money(total)}
             </span>
           </div>
 
@@ -180,10 +179,14 @@ export function PaymentSheet({
                     {t('kasir.payCashLabel')}
                   </label>
                   <div className="mt-1.5 flex h-[46px] items-center gap-1.5 rounded-[12px] border-[1.5px] border-ink bg-surface px-3">
-                    <span className="text-[12px] font-bold text-muted">Rp</span>
+                    {format.currencyPrefix && (
+                      <span className="text-[12px] font-bold text-muted">
+                        {format.currencyPrefix}
+                      </span>
+                    )}
                     <input
                       id="pay-cash-input"
-                      value={paidInput ? formatCount(Number(paidInput), locale) : ''}
+                      value={paidInput ? format.count(Number(paidInput)) : ''}
                       onChange={(event) => {
                         const digits = event.target.value.replace(/\D/g, '').slice(0, 12)
                         setPaidInput(digits)
@@ -208,7 +211,7 @@ export function PaymentSheet({
                         active={paidInput !== '' && paid === value && value !== total}
                         onClick={() => choosePaid(value)}
                       >
-                        {formatMoney(value, locale)}
+                        {format.money(value)}
                       </Chip>
                     ))}
                   </div>
@@ -221,7 +224,7 @@ export function PaymentSheet({
                   >
                     <span>{shortfall > 0 ? t('kasir.shortfall') : t('kasir.change')}</span>
                     <span className="num text-[14px]">
-                      {formatMoney(shortfall > 0 ? shortfall : change, locale)}
+                      {format.money(shortfall > 0 ? shortfall : change)}
                     </span>
                   </div>
                 </>
@@ -285,7 +288,7 @@ export function ReceiptSheet({
   receipt: ReceiptData
   onClose: () => void
 }) {
-  const { locale, t } = useI18n()
+  const { format, locale, t } = useI18n()
   const [copyNote, setCopyNote] = useState<'ok' | 'fail' | null>(null)
 
   useEffect(() => {
@@ -302,7 +305,7 @@ export function ReceiptSheet({
     return () => clearTimeout(timer)
   }, [copyNote])
 
-  const text = buildReceiptText(receipt, locale, t)
+  const text = buildReceiptText(receipt, locale, format, t)
   const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`
   const order = orderLabelText(receipt.orderLabelType, receipt.orderLabel, t)
   const footer = receipt.footer || t('kasir.receiptThanks')
@@ -372,12 +375,12 @@ export function ReceiptSheet({
                     <span className="block leading-snug font-semibold">{item.name}</span>
                     {item.qty > 1 && (
                       <span className="num block text-[10.5px] text-muted">
-                        {formatMoney(item.price, locale)} × {item.qty}
+                        {format.money(item.price)} × {format.count(item.qty)}
                       </span>
                     )}
                   </span>
                   <span className="num font-bold whitespace-nowrap">
-                    {formatMoney(item.subtotal, locale)}
+                    {format.money(item.subtotal)}
                   </span>
                 </li>
               ))}
@@ -387,29 +390,29 @@ export function ReceiptSheet({
               <div className="flex justify-between text-muted">
                 <span>{t('kasir.subtotal')}</span>
                 <span className="num font-semibold text-ink">
-                  {formatMoney(receipt.subtotal, locale)}
+                  {format.money(receipt.subtotal)}
                 </span>
               </div>
               {receipt.discountAmount > 0 && (
                 <div className="flex justify-between text-muted">
                   <span>{discountLabel(receipt, t)}</span>
-                  <span className="num">−{formatMoney(receipt.discountAmount, locale)}</span>
+                  <span className="num">−{format.money(receipt.discountAmount)}</span>
                 </div>
               )}
               <div className="flex items-baseline justify-between pt-1 text-[15px] font-extrabold">
                 <span>{t('kasir.total')}</span>
-                <span className="num">{formatMoney(receipt.total, locale)}</span>
+                <span className="num">{format.money(receipt.total)}</span>
               </div>
               <div className="flex justify-between pt-1 text-muted">
                 <span>{t('kasir.paidVia', { method: receipt.paymentMethodName })}</span>
                 <span className="num font-semibold text-ink">
-                  {formatMoney(receipt.paid, locale)}
+                  {format.money(receipt.paid)}
                 </span>
               </div>
               {receipt.isCash && receipt.change > 0 && (
                 <div className="flex justify-between font-semibold text-ink">
                   <span>{t('kasir.change')}</span>
-                  <span className="num">{formatMoney(receipt.change, locale)}</span>
+                  <span className="num">{format.money(receipt.change)}</span>
                 </div>
               )}
             </div>
