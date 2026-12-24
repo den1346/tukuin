@@ -6,6 +6,7 @@ import { loadPrinterSettings, savePrinterDevice, type PrinterSettings } from '..
 import { useI18n, type TranslationKey } from '../i18n/context'
 import { printWithSavedOrChooser, PrinterError } from '../lib/bluetooth-printer'
 import { buildReceiptEscPos } from '../lib/escpos'
+import { openRawbtPrint } from '../lib/rawbt-printer'
 import {
   buildReceiptText,
   discountLabel,
@@ -312,6 +313,7 @@ export function ReceiptSheet({
     paperWidth: 58,
     deviceId: null,
     deviceName: null,
+    mode: 'ble',
   })
   const [printing, setPrinting] = useState(false)
   const [printNote, setPrintNote] = useState<{ kind: 'ok' | 'fail'; key: TranslationKey } | null>(
@@ -364,6 +366,11 @@ export function ReceiptSheet({
         format,
         t,
       })
+      if (printer.mode === 'rawbt') {
+        openRawbtPrint(bytes)
+        setPrintNote({ kind: 'ok', key: 'kasir.printSentRawbt' })
+        return
+      }
       const info = await printWithSavedOrChooser(bytes, {
         deviceId: printer.deviceId,
         deviceName: printer.deviceName,

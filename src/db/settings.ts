@@ -3,8 +3,7 @@ import {
   normalizeCurrencyPrefix,
   type FormatSettings,
 } from '../lib/format'
-import { hashPin, verifyPin } from '../lib/pin'
-import { dbQuery, dbRun, dbTx } from './client'
+import { dbQuery, dbTx } from './client'
 import type { SqlStatement } from './protocol'
 
 export const SETTING_KEYS = {
@@ -13,19 +12,22 @@ export const SETTING_KEYS = {
   storeAddress: 'store_address',
   storeWa: 'store_wa',
   receiptFooter: 'receipt_footer',
-  pinHash: 'pin_hash',
   lastBackupAt: 'last_backup_at',
   numberFormat: 'number_format',
   currencyPrefix: 'currency_prefix',
   printerWidth: 'printer_width',
   printerDeviceId: 'printer_device_id',
   printerDeviceName: 'printer_device_name',
+  printerMode: 'printer_mode',
 } as const
+
+export type PrinterMode = 'ble' | 'rawbt'
 
 export type PrinterSettings = {
   paperWidth: 58 | 80
   deviceId: string | null
   deviceName: string | null
+  mode: PrinterMode
 }
 
 export type StoreProfile = {
@@ -38,7 +40,6 @@ export type StoreProfile = {
 export type SetupState = {
   done: boolean
   profile: StoreProfile
-  hasPin: boolean
   format: FormatSettings
 }
 
@@ -53,7 +54,6 @@ export async function loadSetupState(): Promise<SetupState> {
     rawNumberFormat === 'id' || rawNumberFormat === 'intl' ? rawNumberFormat : null
   return {
     done: data[SETTING_KEYS.setupDone] === '1',
-    hasPin: Boolean(data[SETTING_KEYS.pinHash]),
     profile: {
       name: data[SETTING_KEYS.storeName] ?? '',
       address: data[SETTING_KEYS.storeAddress] ?? '',
@@ -95,10 +95,9 @@ function profileStatements(profile: StoreProfile): SqlStatement[] {
   ]
 }
 
-export async function saveInitialSetup(profile: StoreProfile, pin: string | null): Promise<void> {
+export async function saveInitialSetup(profile: StoreProfile): Promise<void> {
   const normalized = normalizeProfile(profile)
   const statements = profileStatements(normalized)
-  if (pin) statements.push(upsertSetting(SETTING_KEYS.pinHash, await hashPin(pin)))
   statements.push(upsertSetting(SETTING_KEYS.setupDone, '1'))
   await dbTx(statements)
 }
@@ -130,11 +129,12 @@ export async function saveFormatSettings(settings: FormatSettings): Promise<Form
 
 export async function loadPrinterSettings(): Promise<PrinterSettings> {
   const rows = await dbQuery<SettingRow>(
-    'SELECT key, value FROM settings WHERE key IN (?, ?, ?)',
+    'SELECT key, value FROM settings WHERE key IN (?, ?, ?, ?)',
     [
       SETTING_KEYS.printerWidth,
       SETTING_KEYS.printerDeviceId,
       SETTING_KEYS.printerDeviceName,
+      SETTING_KEYS.printerMode,
     ],
   )
   const data: Record<string, string> = {}
@@ -143,7 +143,12 @@ export async function loadPrinterSettings(): Promise<PrinterSettings> {
     paperWidth: data[SETTING_KEYS.printerWidth] === '80' ? 80 : 58,
     deviceId: data[SETTING_KEYS.printerDeviceId] || null,
     deviceName: data[SETTING_KEYS.printerDeviceName] || null,
+    mode: data[SETTING_KEYS.printerMode] === 'rawbt' ? 'rawbt' : 'ble',
   }
+}
+
+export async function savePrinterMode(mode: PrinterMode): Promise<void> {
+  await dbTx([upsertSetting(SETTING_KEYS.printerMode, mode)])
 }
 
 export async function savePrinterWidth(width: 58 | 80): Promise<void> {
@@ -170,22 +175,4 @@ export async function saveProfile(profile: StoreProfile): Promise<StoreProfile> 
   const normalized = normalizeProfile(profile)
   await dbTx(profileStatements(normalized))
   return normalized
-}
-
-export async function savePin(pin: string): Promise<void> {
-  await dbTx([upsertSetting(SETTING_KEYS.pinHash, await hashPin(pin))])
-}
-
-export async function removePin(): Promise<void> {
-  await dbRun('DELETE FROM settings WHERE key = ?', [SETTING_KEYS.pinHash])
-}
-
-export async function verifyStoredPin(pin: string): Promise<boolean> {
-  const rows = await dbQuery<Pick<SettingRow, 'value'>>(
-    'SELECT value FROM settings WHERE key = ?',
-    [SETTING_KEYS.pinHash],
-  )
-  const stored = rows[0]?.value
-  if (!stored) return false
-  return verifyPin(pin, stored)
 }

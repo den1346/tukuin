@@ -20,9 +20,9 @@
 - **Scan barcode** — kamera HP lewat `BarcodeDetector`, dengan fallback `zxing-wasm` yang di-bundle lokal (tanpa CDN).
 - **Pembayaran** — Tunai dengan hitung kembalian + metode lain yang bisa ditambah di Pengaturan (QRIS, Transfer, dll; tanpa kembalian).
 - **Struk** — tampil di layar, bagikan lewat WhatsApp, salin teks, atau cetak ke printer termal Bluetooth (ESC/POS) dari layar struk.
-- **Printer Bluetooth** — pilih lebar kertas 58 mm atau 80 mm, pilih printer BLE, dan kirim tes cetak dari Pengaturan → Toko → Printer. Tombol **Cetak struk** muncul di layar struk setelah pembayaran; status cetak tampil tanpa menutup struk. Tidak ada cetak otomatis atau cetak ulang dari riwayat. Membutuhkan Web Bluetooth (Chrome/Edge di Android); iPhone/iPad belum didukung. Lihat [panduan dan checklist uji fisik](#mencetak-struk-printer-bluetooth).
+- **Printer termal** — pilih lebar kertas 58 mm atau 80 mm dan metode cetak di Pengaturan → Toko → Printer: **Bluetooth (BLE)** bawaan (pilih printer BLE + tes cetak; butuh Web Bluetooth di Chrome/Edge Android, iPhone/iPad belum didukung) atau **RawBT** untuk Android (lewat aplikasi RawBT, termasuk printer Bluetooth Classic/SPP). Tombol **Cetak struk** muncul di layar struk setelah pembayaran; status cetak tampil tanpa menutup struk. Tidak ada cetak otomatis atau cetak ulang dari riwayat. Lihat [panduan dan checklist uji fisik](#mencetak-struk-printer-bluetooth).
 - **Laporan harian** — omzet, laba kotor (dari harga modal), jumlah transaksi, item terjual, produk terlaris, breakdown metode bayar, riwayat transaksi, dan pembatalan (void) yang mengembalikan stok.
-- **Keamanan** — PIN 4–6 digit untuk mengunci aplikasi.
+- **Kunci layar** — geser untuk membuka setiap kali aplikasi dibuka atau setelah data dipulihkan; tombol **Kunci sekarang** tersedia di Pengaturan → Aplikasi. Ini hanya penghalang layar, bukan PIN atau enkripsi data.
 - **Bahasa** — Indonesia (bawaan) dan English.
 - **Format angka & mata uang** — pilih format angka Indonesia (`1.234.567,89`) atau Internasional (`1,234,567.89`) dan atur prefix mata uang (mis. `Rp`, `RM`, `$`; kosongkan untuk tanpa simbol) untuk semua harga, jumlah, stok, laporan, dan struk; tersimpan di backup. Nilai uang mendukung 2 angka desimal (sen) secara presisi: nominal bulat tampil ringkas (`Rp 12.500`), nominal bersen tampil 2 desimal (`Rp 12.500,50`), dan input harga, modal, diskon nominal, serta uang tunai mengikuti format angka aktif. Backup lama otomatis dimigrasikan saat dipulihkan.
 - **Panduan iPhone/iPad** — langkah memasang Tukuin ke Layar Utama, peringatan risiko penyimpanan iOS, dan layar ramah kalau browser belum didukung.
@@ -95,25 +95,36 @@ Client ID bukan rahasia (terlihat di kode web aplikasi); jangan pernah memakai c
 
 ### Mencetak struk (printer Bluetooth)
 
-Tukuin mencetak langsung dari browser lewat **Web Bluetooth (BLE)** ke printer termal **ESC/POS** — tanpa aplikasi tambahan. Fitur ini berbasis kode ESC/POS murni (lebar 32 kolom untuk kertas 58 mm dan 42 kolom untuk 80 mm, encoding CP437 dengan transliterasi karakter umum) dan dikirim per potongan kecil agar printer tidak kelebihan data.
+Tukuin bisa mencetak struk ke printer termal **ESC/POS** dengan dua metode:
+- **Bluetooth (BLE) — bawaan.** Mencetak langsung dari browser lewat Web Bluetooth tanpa aplikasi tambahan.
+- **RawBT (Android).** Mencetak lewat aplikasi pihak ketiga RawBT, cocok untuk printer Bluetooth Classic (SPP) yang sudah dipasangkan di HP.
 
-**Menyiapkan printer**
+Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 42 kolom untuk 80 mm, encoding CP437 dengan transliterasi karakter umum) dan dikirim per potongan kecil agar printer tidak kelebihan data.
+
+**Metode Bluetooth (BLE) — menyiapkan printer**
 1. Nyalakan printer termal dan pastikan kertas terpasang.
-2. Buka **Pengaturan → Toko → Printer**, pilih **58 mm** atau **80 mm**.
+2. Buka **Pengaturan → Toko → Printer**, pilih lebar **58 mm** atau **80 mm**, dan pastikan metode cetak **Bluetooth (BLE)**.
 3. Ketuk **Pilih printer**, pilih perangkat dari daftar Chrome, lalu ketuk **Tes cetak**. Nama printer yang dipilih disimpan dan dipakai otomatis pada struk berikutnya; kalau perangkat tidak ditemukan, Chrome akan menampilkan pemilih printer lagi.
+
+**Metode RawBT (Android) — menyiapkan printer**
+1. Pasang aplikasi **RawBT** dari Google Play di HP Android.
+2. Pasangkan printer termal lewat pengaturan Bluetooth HP (bukan dari dalam Tukuin). RawBT dapat memakai printer Bluetooth Classic/SPP yang didukungnya.
+3. Buka **Pengaturan → Toko → Printer**, pilih lebar **58 mm** atau **80 mm**, lalu pilih metode cetak **RawBT**.
+4. Ketuk **Tes cetak**. Android akan membuka RawBT (kalau muncul pilihan aplikasi, pilih RawBT); pilih printer di dalam RawBT dan pastikan struk percobaan tercetak. Gunakan printer yang sama di RawBT untuk struk berikutnya.
 
 **Mencetak struk penjualan**
 1. Selesaikan pembayaran sampai layar struk muncul.
-2. Ketuk **Cetak struk**. Struk dikirim ke printer yang tersimpan dan status **Struk dikirim ke printer** tampil di layar struk tanpa menutup struk.
+2. Ketuk **Cetak struk**. Pada mode BLE, struk dikirim ke printer yang tersimpan dan status **Struk dikirim ke printer** tampil di layar struk. Pada mode RawBT, Android membuka RawBT untuk mencetak dan status **Struk dikirim ke RawBT** tampil di layar struk tanpa menutup struk.
 3. Tombol **Salin**, **WhatsApp**, dan **Selesai** tetap tersedia. Tidak ada cetak otomatis dan tidak ada cetak ulang dari riwayat transaksi.
 
 **Batasan**
-- Hanya **Bluetooth Low Energy (BLE)**. Banyak printer termal murah hanya Bluetooth Classic (SPP) sehingga tidak muncul saat memilih printer; aplikasi akan menampilkan pesan yang menjelaskan hal ini.
-- Web Bluetooth tersedia di **Chrome/Edge di Android** (dan Chromium desktop); **iPhone/iPad belum mendukung Web Bluetooth**, jadi tombol cetak menampilkan pesan browser belum didukung.
+- Mode **Bluetooth (BLE)** hanya mendukung **Bluetooth Low Energy (BLE)**. Banyak printer termal murah hanya Bluetooth Classic (SPP) sehingga tidak muncul saat memilih printer; aplikasi menampilkan pesan yang menjelaskan hal ini. Web Bluetooth tersedia di **Chrome/Edge di Android** (dan Chromium desktop); **iPhone/iPad belum mendukung Web Bluetooth**.
+- Mode **RawBT** khusus **Android** dan membutuhkan aplikasi pihak ketiga RawBT yang dipasang serta printer yang dipilih di dalamnya. Tukuin dan browser tidak bisa mendeteksi apakah RawBT sudah terpasang atau memastikan struk benar-benar keluar.
+- Menurut panduan pihak ketiga, versi gratis RawBT dilaporkan menambahkan watermark; fitur dan versi RawBT dapat berubah di luar kendali Tukuin.
 - Browser harus di HTTPS (atau `localhost`) dan printer dalam jangkauan saat mencetak.
 
-**Checklist uji fisik 58 mm dan 80 mm** (ulangi untuk tiap lebar kertas):
-- [ ] Pengaturan → Toko → Printer: pilih lebar yang sesuai, **Pilih printer** menemukan printer, nama printer tampil setelah dipilih.
+**Checklist uji fisik 58 mm dan 80 mm — Bluetooth (BLE)** (ulangi untuk tiap lebar kertas):
+- [ ] Pengaturan → Toko → Printer: pilih lebar yang sesuai dan metode **Bluetooth (BLE)**, **Pilih printer** menemukan printer, nama printer tampil setelah dipilih.
 - [ ] **Tes cetak** keluar dengan judul toko, baris lebar kertas, dan potongan kertas bisa dibaca rapi.
 - [ ] Tidak ada baris struk yang terpotong atau terlipat ke kiri; nama produk panjang terbungkus rapi sesuai lebar kertas.
 - [ ] Struk penjualan berisi nama toko, alamat/WA, kode & tanggal, item, diskon (kalau ada), total tebal, metode bayar, dan kembalian (kalau tunai).
@@ -124,6 +135,15 @@ Tukuin mencetak langsung dari browser lewat **Web Bluetooth (BLE)** ke printer t
 - [ ] Coba printer SPP-only: muncul pesan ketidakcocokan BLE/ESC/POS, bukan error teknis.
 - [ ] Tidak ada cetak otomatis setelah pembayaran dan tidak ada tombol cetak di riwayat transaksi.
 
+**Checklist uji fisik 58 mm dan 80 mm — RawBT (Android)** (ulangi untuk tiap lebar kertas):
+- [ ] Pasang RawBT, pasangkan printer di pengaturan Bluetooth HP, lalu di Tukuin pilih lebar yang sesuai dan metode **RawBT**.
+- [ ] **Tes cetak** membuka RawBT; pilih printer di RawBT dan struk tes tercetak dengan judul toko serta baris lebar kertas.
+- [ ] Struk penjualan tercetak rapi dengan isi yang sama seperti mode BLE: nama toko, alamat/WA, kode & tanggal, item, diskon (kalau ada), total tebal, metode bayar, dan kembalian (kalau tunai).
+- [ ] Karakter umum (`Rp`, `×`, `—`, angka desimal) dan perintah potong kertas bekerja.
+- [ ] Jika RawBT belum terpasang atau dibatalkan, Tukuin tidak menampilkan error teknis dan struk tetap bisa disalin/dibagikan.
+- [ ] Mode RawBT tidak menampilkan tombol **Pilih printer** BLE; tidak ada cetak otomatis setelah pembayaran dan tidak ada tombol cetak di riwayat transaksi.
+- [ ] Cek tampilan dan hasil cetak saat Tukuin dibuka sebagai aplikasi terpasang (PWA) di Android, bukan hanya di tab Chrome.
+
 ### Struktur proyek
 
 ```
@@ -131,7 +151,7 @@ src/
   db/         worker SQLite (OPFS), skema & migrasi, produk, penjualan, pengaturan, backup
   screens/    Kasir, Produk, Laporan, Pengaturan, Setup, Lock
   components/ komponen UI gaya "Hangat Ramah" + scanner barcode
-  lib/        keranjang, stok, struk, PIN, format, hook PWA
+  lib/        keranjang, stok, struk, format, hook PWA
   locales/    id.json (bawaan) & en.json
   i18n/       provider bahasa
 public/       favicon, ikon PWA, _headers (header kustom Cloudflare Pages)
@@ -162,9 +182,9 @@ Issue dan pull request dipersilakan. Sebelum mengirim PR, jalankan `npm run lint
 - Barcode scanning via `BarcodeDetector` with a locally bundled `zxing-wasm` fallback.
 - Cash payments with change calculation plus custom non-cash methods (QRIS, transfer, …) configured in Settings.
 - Receipts on screen, share via WhatsApp, copy as text, or print to a Bluetooth thermal printer (ESC/POS) from the receipt screen.
-- Bluetooth printer: choose 58 mm or 80 mm paper width, pick a BLE printer, and send a test print from Settings → Store → Printer. A **Print receipt** button appears on the receipt screen after checkout; print status shows without closing the receipt. There is no auto-print or reprint from history. Requires Web Bluetooth (Chrome/Edge on Android); iPhone/iPad isn't supported yet. See the [setup guide and physical test checklist](#printing-receipts-bluetooth-printer).
+- Thermal printer: choose 58 mm or 80 mm paper width and a print method in Settings → Store → Printer: **Bluetooth (BLE)** (default; choose a BLE printer + test print; needs Web Bluetooth on Chrome/Edge Android, iPhone/iPad isn't supported yet) or **RawBT** on Android (through the RawBT app, including Bluetooth Classic/SPP printers). A **Print receipt** button appears on the receipt screen after checkout; print status shows without closing the receipt. There is no auto-print or reprint from history. See the [setup guide and physical test checklist](#printing-receipts-bluetooth-printer).
 - Daily reports: revenue, gross profit, transaction count, items sold, best sellers, payment breakdown, transaction history, and void with stock restore.
-- 4–6 digit PIN app lock.
+- Slide to unlock every time the app opens or after data is restored; a **Lock now** button is available in Settings → App. This is only a screen barrier, not a PIN or data encryption.
 - Indonesian (default) and English.
 - Number format & currency: choose Indonesian (`1.234.567,89`) or International (`1,234,567.89`) number formatting and set a currency prefix (e.g. `Rp`, `RM`, `$`; leave empty for no symbol) across prices, quantities, stock, reports, and receipts; stored in backups. Money supports 2 decimal places with integer-cent math: whole amounts display compactly (`Rp 12.500`), fractional amounts show 2 decimals (`Rp 12.500,50`), and price, cost, nominal discount, and cash inputs follow the active number format. Older backups migrate automatically when restored.
 - iPhone/iPad guide: steps to add Tukuin to the Home Screen, an iOS storage caveat, and a friendly screen when the browser isn't supported.
@@ -221,25 +241,36 @@ When a required browser capability is missing, Tukuin shows a friendly guidance 
 
 ### Printing receipts (Bluetooth printer)
 
-Tukuin prints directly from the browser over **Web Bluetooth (BLE)** to **ESC/POS** thermal printers — no extra app. Output is generated by a pure ESC/POS builder (32 columns for 58 mm paper and 42 columns for 80 mm, CP437 encoding with transliteration for common characters) and sent in small chunks so the printer isn't overwhelmed.
+Tukuin can print receipts to **ESC/POS** thermal printers in two ways:
+- **Bluetooth (BLE) — default.** Prints directly from the browser over Web Bluetooth with no extra app.
+- **RawBT (Android).** Prints through the third-party RawBT app, useful for Bluetooth Classic (SPP) printers paired with the phone.
 
-**Setting up the printer**
+Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 80 mm, CP437 encoding with transliteration for common characters) and send it in small chunks so the printer isn't overwhelmed.
+
+**Bluetooth (BLE) method — setting up the printer**
 1. Turn on the thermal printer and make sure paper is loaded.
-2. Open **Settings → Store → Printer** and choose **58 mm** or **80 mm**.
+2. Open **Settings → Store → Printer**, choose **58 mm** or **80 mm**, and make sure the method is **Bluetooth (BLE)**.
 3. Tap **Choose printer**, pick the device from the Chrome chooser, then tap **Test print**. The chosen printer is saved and used automatically for later receipts; if the device isn't found, Chrome shows the printer chooser again.
+
+**RawBT (Android) method — setting up the printer**
+1. Install the **RawBT** app from Google Play on an Android phone.
+2. Pair the thermal printer in the phone's Bluetooth settings (not inside Tukuin). RawBT can use the Bluetooth Classic/SPP printers it supports.
+3. Open **Settings → Store → Printer**, choose **58 mm** or **80 mm**, then choose the **RawBT** method.
+4. Tap **Test print**. Android opens RawBT (if an app chooser appears, pick RawBT); choose the printer inside RawBT and make sure the test receipt prints. Use the same printer in RawBT for later receipts.
 
 **Printing a sales receipt**
 1. Complete payment until the receipt screen appears.
-2. Tap **Print receipt**. The receipt is sent to the saved printer and **Receipt sent to printer** appears on the receipt screen without closing it.
+2. Tap **Print receipt**. In BLE mode, the receipt goes to the saved printer and **Receipt sent to printer** appears on the receipt screen. In RawBT mode, Android opens RawBT to print and **Receipt sent to RawBT** appears on the receipt screen without closing it.
 3. **Copy**, **WhatsApp**, and **Done** remain available. There is no automatic printing and no reprint from transaction history.
 
 **Limitations**
-- **Bluetooth Low Energy (BLE) only.** Many inexpensive thermal printers are Bluetooth Classic (SPP) only and won't appear in the chooser; the app shows a message explaining this.
-- Web Bluetooth is available in **Chrome/Edge on Android** (and Chromium desktop); **iPhone/iPad doesn't support Web Bluetooth yet**, so the print button shows an unsupported-browser message.
+- **Bluetooth (BLE)** mode supports **Bluetooth Low Energy (BLE)** only. Many inexpensive thermal printers are Bluetooth Classic (SPP) only and won't appear in the chooser; the app shows a message explaining this. Web Bluetooth is available in **Chrome/Edge on Android** (and Chromium desktop); **iPhone/iPad doesn't support Web Bluetooth yet**.
+- **RawBT** mode is **Android-only** and requires the third-party RawBT app to be installed with a printer selected inside it. Tukuin and the browser can't detect whether RawBT is installed or confirm that a receipt actually printed.
+- According to third-party guides, the free RawBT version reportedly adds a watermark; RawBT features and versions may change outside Tukuin's control.
 - The app must be served over HTTPS (or `localhost`) and the printer must be in range when printing.
 
-**Physical test checklist for 58 mm and 80 mm** (repeat for each paper width):
-- [ ] Settings → Store → Printer: choose the matching width, **Choose printer** finds the printer, and its name appears after selection.
+**Physical test checklist for 58 mm and 80 mm — Bluetooth (BLE)** (repeat for each paper width):
+- [ ] Settings → Store → Printer: choose the matching width and **Bluetooth (BLE)** method, **Choose printer** finds the printer, and its name appears after selection.
 - [ ] **Test print** outputs the heading, paper width line, and cleanly cut paper.
 - [ ] No receipt line is clipped or wrapped incorrectly; long product names wrap neatly within the paper width.
 - [ ] A sales receipt contains store name, address/WA, code & date, items, discount (if any), bold total, payment method, and change (for cash).
@@ -249,6 +280,15 @@ Tukuin prints directly from the browser over **Web Bluetooth (BLE)** to **ESC/PO
 - [ ] Turn the printer off and tap **Print receipt**: a connection-failure message appears instead of a frozen screen; the receipt stays on screen.
 - [ ] Try an SPP-only printer: a BLE/ESC/POS incompatibility message appears, not a technical error.
 - [ ] No automatic print after checkout and no print button in transaction history.
+
+**Physical test checklist for 58 mm and 80 mm — RawBT (Android)** (repeat for each paper width):
+- [ ] Install RawBT, pair the printer in Android Bluetooth settings, then choose the matching width and **RawBT** method in Tukuin.
+- [ ] **Test print** opens RawBT; choose the printer inside RawBT and the test receipt prints with the store heading and paper width line.
+- [ ] A sales receipt prints neatly with the same content as BLE mode: store name, address/WA, code & date, items, discount (if any), bold total, payment method, and change (for cash).
+- [ ] Common characters (`Rp`, `×`, `—`, decimal amounts) and the cut command work.
+- [ ] If RawBT isn't installed or is cancelled, Tukuin shows no technical error and the receipt can still be copied/shared.
+- [ ] RawBT mode doesn't show the BLE **Choose printer** button; there is no automatic print after checkout and no print button in transaction history.
+- [ ] Check display and print output when Tukuin is opened as an installed app (PWA) on Android, not only in a Chrome tab.
 
 ### License
 

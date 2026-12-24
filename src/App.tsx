@@ -114,7 +114,7 @@ function App() {
     }
   }, [attempt, device.supported, setFormatSettings])
 
-  const autoBackupReady = boot.status === 'ready' && (!boot.setup.hasPin || unlocked)
+  const autoBackupReady = boot.status === 'ready' && unlocked
 
   useEffect(() => {
     if (!autoBackupReady) return
@@ -208,20 +208,21 @@ function App() {
     const info = boot.info
     return (
       <SetupScreen
-        onComplete={(profile, hasPin) =>
+        onComplete={(profile) => {
+          setUnlocked(true)
           setBoot({
             status: 'ready',
             info,
-            setup: { done: true, profile, hasPin, format: formatSettings },
+            setup: { done: true, profile, format: formatSettings },
           })
-        }
+        }}
       />
     )
   }
 
   const db: DbBootState = { status: 'ready', info: boot.info }
 
-  if (boot.setup.hasPin && !unlocked) {
+  if (!unlocked) {
     return <LockScreen profile={boot.setup.profile} onUnlocked={() => setUnlocked(true)} />
   }
 
@@ -231,16 +232,10 @@ function App() {
     )
   }
 
-  const handlePinChanged = (hasPin: boolean) => {
-    setBoot((prev) =>
-      prev.status === 'ready' ? { ...prev, setup: { ...prev.setup, hasPin } } : prev,
-    )
-    setUnlocked(true)
-  }
-
   const handleRestored = async (info: DbInfo) => {
     const setup = await loadSetupState()
     setFormatSettings(setup.format)
+    setUnlocked(false)
     setBoot(setup.done ? { status: 'ready', info, setup } : { status: 'setup', info })
   }
 
@@ -267,7 +262,6 @@ function App() {
             persisted={persisted}
             focusBackup={focusBackup}
             onProfileSaved={handleProfileSaved}
-            onPinChanged={handlePinChanged}
             onLockNow={() => setUnlocked(false)}
             onRestored={handleRestored}
           />

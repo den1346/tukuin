@@ -1,5 +1,4 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Icon } from '../components/Icon'
 import { IosGuideCard } from '../components/IosGuideCard'
 import { Button, Card, Segmented } from '../components/ui'
 import { saveInitialSetup, type StoreProfile } from '../db/settings'
@@ -8,8 +7,6 @@ import { detectDevice } from '../lib/platform'
 
 type FieldErrors = {
   name?: TranslationKey
-  pin?: TranslationKey
-  pinConfirm?: TranslationKey
 }
 
 const INPUT_CLASS =
@@ -50,7 +47,7 @@ function Field({
 export function SetupScreen({
   onComplete,
 }: {
-  onComplete: (profile: StoreProfile, hasPin: boolean) => void
+  onComplete: (profile: StoreProfile) => void
 }) {
   const { lang, setLang, t } = useI18n()
   const device = detectDevice()
@@ -58,8 +55,6 @@ export function SetupScreen({
   const [address, setAddress] = useState('')
   const [wa, setWa] = useState('')
   const [footer, setFooter] = useState('')
-  const [pin, setPin] = useState('')
-  const [pinConfirm, setPinConfirm] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -68,19 +63,13 @@ export function SetupScreen({
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev))
   }
 
-  const sanitizePin = (value: string) => value.replace(/\D/g, '').slice(0, 6)
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const nextErrors: FieldErrors = {}
     if (!name.trim()) nextErrors.name = 'setup.nameRequired'
-    if (pin || pinConfirm) {
-      if (pin.length < 4) nextErrors.pin = 'setup.pinFormat'
-      else if (pinConfirm !== pin) nextErrors.pinConfirm = 'setup.pinMismatch'
-    }
     setErrors(nextErrors)
     setFormError(false)
-    if (nextErrors.name || nextErrors.pin || nextErrors.pinConfirm) return
+    if (nextErrors.name) return
 
     const profile: StoreProfile = {
       name: name.trim(),
@@ -90,8 +79,8 @@ export function SetupScreen({
     }
     setSaving(true)
     try {
-      await saveInitialSetup(profile, pin || null)
-      onComplete(profile, Boolean(pin))
+      await saveInitialSetup(profile)
+      onComplete(profile)
     } catch {
       setSaving(false)
       setFormError(true)
@@ -183,65 +172,6 @@ export function SetupScreen({
                 />
               </Field>
             </div>
-          </Card>
-
-          <div className="mx-0.5 mt-4 mb-1.5 flex items-center gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-[.07em] text-muted">
-              {t('setup.pinSection')}
-            </span>
-            <span className="rounded-full border-[1.5px] border-line-soft bg-surface-2 px-2 py-0.5 text-[9.5px] font-bold text-muted">
-              {t('setup.optional')}
-            </span>
-          </div>
-          <Card className="p-3.5">
-            <div className="space-y-3.5">
-              <Field id="setup-pin" label={t('setup.pin')} error={errors.pin && t(errors.pin)}>
-                <input
-                  id="setup-pin"
-                  type="password"
-                  value={pin}
-                  onChange={(event) => {
-                    setPin(sanitizePin(event.target.value))
-                    clearError('pin')
-                    clearError('pinConfirm')
-                  }}
-                  className={`${INPUT_CLASS} tracking-[.28em]`}
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  maxLength={6}
-                  aria-invalid={Boolean(errors.pin)}
-                  aria-describedby={errors.pin ? 'setup-pin-msg' : 'setup-pin-hint'}
-                />
-              </Field>
-              <Field
-                id="setup-pin-confirm"
-                label={t('setup.pinConfirm')}
-                error={errors.pinConfirm && t(errors.pinConfirm)}
-              >
-                <input
-                  id="setup-pin-confirm"
-                  type="password"
-                  value={pinConfirm}
-                  onChange={(event) => {
-                    setPinConfirm(sanitizePin(event.target.value))
-                    clearError('pinConfirm')
-                  }}
-                  className={`${INPUT_CLASS} tracking-[.28em]`}
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  maxLength={6}
-                  aria-invalid={Boolean(errors.pinConfirm)}
-                  aria-describedby={errors.pinConfirm ? 'setup-pin-confirm-msg' : undefined}
-                />
-              </Field>
-            </div>
-            <p
-              id="setup-pin-hint"
-              className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted"
-            >
-              <Icon name="lock" className="mt-px size-3.5 flex-none" />
-              {t('setup.pinHint')}
-            </p>
           </Card>
 
           {formError && (

@@ -26,13 +26,11 @@ import {
 } from '../db/units'
 import {
   loadPrinterSettings,
-  removePin,
   saveFormatSettings,
-  savePin,
   savePrinterDevice,
+  savePrinterMode,
   savePrinterWidth,
   saveProfile,
-  verifyStoredPin,
   type PrinterSettings,
   type SetupState,
   type StoreProfile,
@@ -44,6 +42,7 @@ import {
   PrinterError,
 } from '../lib/bluetooth-printer'
 import { buildTestPrintEscPos } from '../lib/escpos'
+import { openRawbtPrint } from '../lib/rawbt-printer'
 import { useI18n, type TranslationKey } from '../i18n/context'
 import {
   createFormatter,
@@ -55,9 +54,7 @@ import { DRIVE_ENABLED, DRIVE_EVENT } from '../lib/gdrive'
 import { detectDevice } from '../lib/platform'
 import { formatDateTime } from '../lib/receipt'
 
-type PinMode = 'set' | 'change' | 'remove'
 type SettingsTab = 'toko' | 'aplikasi' | 'data'
-type PinFieldErrors = { current?: TranslationKey; pin?: TranslationKey; confirm?: TranslationKey }
 
 const SHEET =
   'sheet-enter flex max-h-[92dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[22px] border-[1.5px] border-b-0 border-ink bg-bg'
@@ -67,12 +64,6 @@ const SHEET_FOOTER =
   'flex-none border-t-[1.5px] border-ink bg-bg px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]'
 const INPUT_CLASS =
   'h-[46px] w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3 text-[16px] font-medium text-ink placeholder:font-normal placeholder:text-muted/70'
-const DANGER_BUTTON =
-  'inline-flex h-[50px] w-full items-center justify-center gap-2 rounded-[16px] border-[1.5px] border-ink bg-danger px-4 text-[14.5px] font-extrabold text-on-primary transition-transform active:scale-[.985] disabled:opacity-45'
-
-function sanitizePin(value: string) {
-  return value.replace(/\D/g, '').slice(0, 6)
-}
 
 function printerErrorKey(error: unknown): TranslationKey {
   const code = error instanceof PrinterError ? error.code : null
@@ -459,191 +450,12 @@ function UnitSheet({
   )
 }
 
-function PinSheet({
-  mode,
-  onClose,
-  onDone,
-}: {
-  mode: PinMode
-  onClose: () => void
-  onDone: (hasPin: boolean) => void
-}) {
-  const { t } = useI18n()
-  const [current, setCurrent] = useState('')
-  const [pin, setPin] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [errors, setErrors] = useState<PinFieldErrors>({})
-  const [formError, setFormError] = useState<TranslationKey | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const title =
-    mode === 'set'
-      ? t('pengaturan.setPin')
-      : mode === 'change'
-        ? t('pengaturan.changePin')
-        : t('pengaturan.removePin')
-  const submitLabel =
-    mode === 'set'
-      ? t('pengaturan.setPin')
-      : mode === 'change'
-        ? t('pengaturan.savePin')
-        : t('pengaturan.removePin')
-
-  const clearError = (key: keyof PinFieldErrors) => {
-    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev))
-  }
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const next: PinFieldErrors = {}
-    if (mode !== 'set' && current.length < 4) next.current = 'setup.pinFormat'
-    if (mode !== 'remove') {
-      if (pin.length < 4) next.pin = 'setup.pinFormat'
-      else if (confirm !== pin) next.confirm = 'setup.pinMismatch'
-    }
-    setErrors(next)
-    setFormError(null)
-    if (next.current || next.pin || next.confirm) return
-
-    setBusy(true)
-    try {
-      if (mode !== 'set') {
-        const ok = await verifyStoredPin(current)
-        if (!ok) {
-          setBusy(false)
-          setErrors({ current: 'pengaturan.oldPinWrong' })
-          return
-        }
-      }
-      if (mode === 'remove') await removePin()
-      else await savePin(pin)
-      onDone(mode !== 'remove')
-    } catch {
-      setBusy(false)
-      setFormError('pengaturan.pinError')
-    }
-  }
-
-  return (
-    <SheetFrame title={title} onClose={onClose} busy={busy}>
-      <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <div className={`${SHEET_BODY} space-y-3.5`}>
-          {mode === 'remove' && (
-            <p className="rounded-[12px] border-[1.5px] border-line-soft bg-surface-2 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
-              {t('pengaturan.pinRemoveText')}
-            </p>
-          )}
-          {mode !== 'set' && (
-            <Field
-              id="pin-current"
-              label={t('pengaturan.oldPin')}
-              error={errors.current && t(errors.current)}
-            >
-              <input
-                id="pin-current"
-                type="password"
-                value={current}
-                onChange={(event) => {
-                  setCurrent(sanitizePin(event.target.value))
-                  clearError('current')
-                }}
-                className={`${INPUT_CLASS} tracking-[.28em]`}
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={6}
-                aria-invalid={Boolean(errors.current)}
-                aria-describedby={errors.current ? 'pin-current-msg' : undefined}
-                autoFocus
-              />
-            </Field>
-          )}
-          {mode !== 'remove' && (
-            <>
-              <Field
-                id="pin-new"
-                label={mode === 'set' ? t('setup.pin') : t('pengaturan.newPin')}
-                error={errors.pin && t(errors.pin)}
-              >
-                <input
-                  id="pin-new"
-                  type="password"
-                  value={pin}
-                  onChange={(event) => {
-                    setPin(sanitizePin(event.target.value))
-                    clearError('pin')
-                    clearError('confirm')
-                  }}
-                  className={`${INPUT_CLASS} tracking-[.28em]`}
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  maxLength={6}
-                  aria-invalid={Boolean(errors.pin)}
-                  aria-describedby={errors.pin ? 'pin-new-msg' : undefined}
-                  autoFocus={mode === 'set'}
-                />
-              </Field>
-              <Field
-                id="pin-confirm"
-                label={t('setup.pinConfirm')}
-                error={errors.confirm && t(errors.confirm)}
-              >
-                <input
-                  id="pin-confirm"
-                  type="password"
-                  value={confirm}
-                  onChange={(event) => {
-                    setConfirm(sanitizePin(event.target.value))
-                    clearError('confirm')
-                  }}
-                  className={`${INPUT_CLASS} tracking-[.28em]`}
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  maxLength={6}
-                  aria-invalid={Boolean(errors.confirm)}
-                  aria-describedby={errors.confirm ? 'pin-confirm-msg' : undefined}
-                />
-              </Field>
-              {mode === 'set' && (
-                <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
-                  <Icon name="lock" className="mt-px size-3.5 flex-none" />
-                  {t('setup.pinHint')}
-                </p>
-              )}
-            </>
-          )}
-          {formError && (
-            <p
-              role="alert"
-              className="rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-xs font-semibold text-danger"
-            >
-              {t(formError)}
-            </p>
-          )}
-        </div>
-        <div className={SHEET_FOOTER}>
-          {mode === 'remove' ? (
-            <button type="submit" disabled={busy} className={DANGER_BUTTON}>
-              <Icon name="trash" className="size-[18px]" />
-              {busy ? t('pengaturan.saving') : submitLabel}
-            </button>
-          ) : (
-            <Button type="submit" icon={mode === 'set' ? 'lock' : 'check'} disabled={busy}>
-              {busy ? t('pengaturan.saving') : submitLabel}
-            </Button>
-          )}
-        </div>
-      </form>
-    </SheetFrame>
-  )
-}
-
 export function PengaturanScreen({
   db,
   setup,
   persisted,
   focusBackup,
   onProfileSaved,
-  onPinChanged,
   onLockNow,
   onRestored,
 }: {
@@ -652,7 +464,6 @@ export function PengaturanScreen({
   persisted: boolean | null
   focusBackup: boolean
   onProfileSaved: (profile: StoreProfile) => void
-  onPinChanged: (hasPin: boolean) => void
   onLockNow: () => void
   onRestored: (info: DbInfo) => Promise<void>
 }) {
@@ -671,7 +482,6 @@ export function PengaturanScreen({
   const [profileOpen, setProfileOpen] = useState(false)
   const [methodSheet, setMethodSheet] = useState<{ method: PaymentMethodRow | null } | null>(null)
   const [unitSheet, setUnitSheet] = useState<{ unit: UnitRow | null } | null>(null)
-  const [pinSheet, setPinSheet] = useState<PinMode | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PaymentMethodRow | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState(false)
@@ -743,7 +553,9 @@ export function PengaturanScreen({
       },
       () => {
         if (!cancelled) {
-          setPrinter((prev) => prev ?? { paperWidth: 58, deviceId: null, deviceName: null })
+          setPrinter((prev) =>
+            prev ?? { paperWidth: 58, deviceId: null, deviceName: null, mode: 'ble' },
+          )
         }
       },
     )
@@ -878,6 +690,28 @@ export function PengaturanScreen({
     }
   }
 
+  const handlePrinterMode = async (value: string) => {
+    const mode = value === 'rawbt' ? 'rawbt' : 'ble'
+    setPrinter((prev) => (prev ? { ...prev, mode } : prev))
+    setPrinterError(null)
+    try {
+      await savePrinterMode(mode)
+    } catch {
+      setPrinterError('pengaturan.printerSaveError')
+      setPrinterReload((value) => value + 1)
+    }
+  }
+
+  const buildTestPrintBytes = (paperWidth: 58 | 80) =>
+    buildTestPrintEscPos({
+      width: paperWidth,
+      title: name.trim() || 'Tukuin',
+      lines: [
+        t('pengaturan.printerTestHeading'),
+        t('pengaturan.printerTestWidth', { width: paperWidth }),
+      ],
+    })
+
   const handleChoosePrinter = async () => {
     if (printerPickBusy || printerTestBusy || !bluetoothSupported) return
     setPrinterPickBusy(true)
@@ -901,14 +735,7 @@ export function PengaturanScreen({
     setPrinterTestBusy(true)
     setPrinterError(null)
     try {
-      const bytes = buildTestPrintEscPos({
-        width: printer.paperWidth,
-        title: name.trim() || 'Tukuin',
-        lines: [
-          t('pengaturan.printerTestHeading'),
-          t('pengaturan.printerTestWidth', { width: printer.paperWidth }),
-        ],
-      })
+      const bytes = buildTestPrintBytes(printer.paperWidth)
       const info = await printWithSavedOrChooser(bytes, {
         deviceId: printer.deviceId,
         deviceName: printer.deviceName,
@@ -927,9 +754,11 @@ export function PengaturanScreen({
     }
   }
 
-  const handlePinDone = (hasPin: boolean) => {    setPinSheet(null)
-    onPinChanged(hasPin)
-    setToast(t(hasPin ? 'pengaturan.pinSaved' : 'pengaturan.pinRemoved'))
+  const handleRawbtTestPrint = () => {
+    if (printerTestBusy || !printer) return
+    setPrinterError(null)
+    openRawbtPrint(buildTestPrintBytes(printer.paperWidth))
+    setToast(t('pengaturan.printerRawbtSent'))
   }
 
   const formatValue = formatDraft?.numberFormat ?? format.numberFormat
@@ -1245,120 +1074,155 @@ export function PengaturanScreen({
               </div>
 
               <div className="border-t border-dashed border-line-soft pt-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
-                    <Icon name="printer" className="size-[17px]" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-semibold">
-                      {t('pengaturan.printerDevice')}
-                    </div>
-                    <div className="mt-px truncate text-[11px] text-muted">
-                      {printer.deviceName ?? t('pengaturan.printerNone')}
-                    </div>
-                  </div>
+                <div className="text-[13px] font-semibold">
+                  {t('pengaturan.printerMethod')}
                 </div>
-
-                {!bluetoothSupported ? (
-                  <p
-                    role="alert"
-                    className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
-                  >
-                    {t('printer.unsupported')}
-                  </p>
-                ) : printerError ? (
-                  <p
-                    role="alert"
-                    className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
-                  >
-                    {t(printerError)}
-                  </p>
-                ) : null}
-
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  <Button
-                    variant="ghost"
-                    icon="search"
-                    disabled={!bluetoothSupported || printerPickBusy || printerTestBusy}
-                    onClick={() => {
-                      void handleChoosePrinter()
+                <div className="mt-px text-[11px] leading-snug text-muted">
+                  {t('pengaturan.printerMethodHint')}
+                </div>
+                <div className="mt-2">
+                  <Segmented
+                    value={printer.mode}
+                    onChange={(value) => {
+                      void handlePrinterMode(value)
                     }}
-                  >
-                    {printerPickBusy
-                      ? t('pengaturan.printerChooseBusy')
-                      : t('pengaturan.printerChoose')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    icon="printer"
-                    disabled={!bluetoothSupported || printerTestBusy || printerPickBusy}
-                    onClick={() => {
-                      void handleTestPrint()
-                    }}
-                  >
-                    {printerTestBusy
-                      ? t('pengaturan.printerTestBusy')
-                      : t('pengaturan.printerTest')}
-                  </Button>
+                    ariaLabel={t('pengaturan.printerMethod')}
+                    options={[
+                      { value: 'ble', label: t('pengaturan.printerModeBle') },
+                      { value: 'rawbt', label: t('pengaturan.printerModeRawbt') },
+                    ]}
+                  />
                 </div>
               </div>
+
+              {printer.mode === 'ble' ? (
+                <div className="border-t border-dashed border-line-soft pt-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
+                      <Icon name="printer" className="size-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold">
+                        {t('pengaturan.printerDevice')}
+                      </div>
+                      <div className="mt-px truncate text-[11px] text-muted">
+                        {printer.deviceName ?? t('pengaturan.printerNone')}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!bluetoothSupported ? (
+                    <p
+                      role="alert"
+                      className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+                    >
+                      {t('printer.unsupported')}
+                    </p>
+                  ) : printerError ? (
+                    <p
+                      role="alert"
+                      className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+                    >
+                      {t(printerError)}
+                    </p>
+                  ) : null}
+
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <Button
+                      variant="ghost"
+                      icon="search"
+                      disabled={!bluetoothSupported || printerPickBusy || printerTestBusy}
+                      onClick={() => {
+                        void handleChoosePrinter()
+                      }}
+                    >
+                      {printerPickBusy
+                        ? t('pengaturan.printerChooseBusy')
+                        : t('pengaturan.printerChoose')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      icon="printer"
+                      disabled={!bluetoothSupported || printerTestBusy || printerPickBusy}
+                      onClick={() => {
+                        void handleTestPrint()
+                      }}
+                    >
+                      {printerTestBusy
+                        ? t('pengaturan.printerTestBusy')
+                        : t('pengaturan.printerTest')}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="border-t border-dashed border-line-soft pt-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
+                      <Icon name="printer" className="size-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold">
+                        {t('pengaturan.printerRawbtTitle')}
+                      </div>
+                      <div className="mt-px text-[11px] leading-snug text-muted">
+                        {t('pengaturan.printerRawbtHint')}
+                      </div>
+                    </div>
+                  </div>
+
+                  {printerError && (
+                    <p
+                      role="alert"
+                      className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+                    >
+                      {t(printerError)}
+                    </p>
+                  )}
+
+                  <div className="mt-2.5">
+                    <Button
+                      variant="ghost"
+                      icon="printer"
+                      disabled={printerTestBusy}
+                      onClick={handleRawbtTestPrint}
+                    >
+                      {printerTestBusy
+                        ? t('pengaturan.printerTestBusy')
+                        : t('pengaturan.printerTest')}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </Card>
-        <p className="mx-0.5 mt-1.5 text-[11px] leading-relaxed text-muted">
-          {t('pengaturan.printerHint')}
-        </p>
+        {printer?.mode !== 'rawbt' && (
+          <p className="mx-0.5 mt-1.5 text-[11px] leading-relaxed text-muted">
+            {t('pengaturan.printerHint')}
+          </p>
+        )}
           </>
         )}
 
         {sectionTab === 'aplikasi' && (
           <>
-        <SectionLabel>{t('pengaturan.security')}</SectionLabel>
+        <SectionLabel>{t('pengaturan.lockSection')}</SectionLabel>
         <Card>
           <div className="flex items-center gap-2.5 p-3">
             <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
               <Icon name="lock" className="size-[17px]" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-semibold">
-                {setup.hasPin ? t('pengaturan.pinActive') : t('pengaturan.pinOff')}
-              </div>
-              <div className="mt-px text-[11px] text-muted">
-                {setup.hasPin ? t('pengaturan.pinActiveHint') : t('pengaturan.pinOffHint')}
+              <div className="text-[13px] font-semibold">{t('pengaturan.lockSection')}</div>
+              <div className="mt-px text-[11px] leading-snug text-muted">
+                {t('pengaturan.lockHint')}
               </div>
             </div>
-            {setup.hasPin && (
-              <span
-                aria-hidden="true"
-                className="size-[10px] flex-none rounded-full border-[1.5px] border-ink bg-[#3E9B5F]"
-              />
-            )}
           </div>
-          <div className="space-y-2 px-3 pb-3">
-            {setup.hasPin ? (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button variant="ghost" icon="lock" onClick={onLockNow}>
-                    {t('pengaturan.lockNow')}
-                  </Button>
-                  <Button variant="ghost" icon="edit" onClick={() => setPinSheet('change')}>
-                    {t('pengaturan.changePin')}
-                  </Button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPinSheet('remove')}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-[12px] py-2 text-[12px] font-bold text-danger"
-                >
-                  <Icon name="trash" className="size-3.5" />
-                  {t('pengaturan.removePin')}
-                </button>
-              </>
-            ) : (
-              <Button icon="lock" onClick={() => setPinSheet('set')}>
-                {t('pengaturan.setPin')}
-              </Button>
-            )}
+          <div className="px-3 pb-3">
+            <Button icon="lock" onClick={onLockNow}>
+              {t('pengaturan.lockNow')}
+            </Button>
           </div>
         </Card>
 
@@ -1622,10 +1486,6 @@ export function PengaturanScreen({
           onClose={() => setUnitSheet(null)}
           onSaved={handleUnitSaved}
         />
-      )}
-
-      {pinSheet && (
-        <PinSheet key={pinSheet} mode={pinSheet} onClose={() => setPinSheet(null)} onDone={handlePinDone} />
       )}
 
       {deleteTarget && (
