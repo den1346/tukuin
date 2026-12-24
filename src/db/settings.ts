@@ -17,7 +17,16 @@ export const SETTING_KEYS = {
   lastBackupAt: 'last_backup_at',
   numberFormat: 'number_format',
   currencyPrefix: 'currency_prefix',
+  printerWidth: 'printer_width',
+  printerDeviceId: 'printer_device_id',
+  printerDeviceName: 'printer_device_name',
 } as const
+
+export type PrinterSettings = {
+  paperWidth: 58 | 80
+  deviceId: string | null
+  deviceName: string | null
+}
 
 export type StoreProfile = {
   name: string
@@ -117,6 +126,44 @@ export async function saveFormatSettings(settings: FormatSettings): Promise<Form
   }
   await dbTx(statements)
   return normalized
+}
+
+export async function loadPrinterSettings(): Promise<PrinterSettings> {
+  const rows = await dbQuery<SettingRow>(
+    'SELECT key, value FROM settings WHERE key IN (?, ?, ?)',
+    [
+      SETTING_KEYS.printerWidth,
+      SETTING_KEYS.printerDeviceId,
+      SETTING_KEYS.printerDeviceName,
+    ],
+  )
+  const data: Record<string, string> = {}
+  for (const row of rows) data[row.key] = row.value
+  return {
+    paperWidth: data[SETTING_KEYS.printerWidth] === '80' ? 80 : 58,
+    deviceId: data[SETTING_KEYS.printerDeviceId] || null,
+    deviceName: data[SETTING_KEYS.printerDeviceName] || null,
+  }
+}
+
+export async function savePrinterWidth(width: 58 | 80): Promise<void> {
+  await dbTx([upsertSetting(SETTING_KEYS.printerWidth, String(width))])
+}
+
+export async function savePrinterDevice(
+  device: { id: string; name: string } | null,
+): Promise<void> {
+  if (device) {
+    await dbTx([
+      upsertSetting(SETTING_KEYS.printerDeviceId, device.id),
+      upsertSetting(SETTING_KEYS.printerDeviceName, device.name),
+    ])
+    return
+  }
+  await dbTx([
+    { kind: 'run', sql: 'DELETE FROM settings WHERE key = ?', params: [SETTING_KEYS.printerDeviceId] },
+    { kind: 'run', sql: 'DELETE FROM settings WHERE key = ?', params: [SETTING_KEYS.printerDeviceName] },
+  ])
 }
 
 export async function saveProfile(profile: StoreProfile): Promise<StoreProfile> {

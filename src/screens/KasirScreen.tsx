@@ -8,12 +8,23 @@ import { createSale, type OrderType } from '../db/sales'
 import type { StoreProfile } from '../db/settings'
 import { useI18n } from '../i18n/context'
 import { computeDiscount, type DiscountType } from '../lib/cart'
-import { groupDigits } from '../lib/format'
+import {
+  formatMoneyInputValue,
+  parseMoneyInput,
+  sanitizeMoneyInput,
+} from '../lib/money'
 import { DRIVE_EVENT } from '../lib/gdrive'
 import { TYPE_TINT, initialOf, type ProductType } from '../lib/product'
 import { orderLabelText, type ReceiptData } from '../lib/receipt'
-import { availableStock, cartMaxQty, type ComboPart, type StockProduct } from '../lib/stock'
 import {
+  availableStock,
+  cartMaxQty,
+  negativeComboParts,
+  type ComboPart,
+  type StockProduct,
+} from '../lib/stock'
+import {
+  DEFAULT_UNIT,
   formatStockQty,
   itemNameWithUnit,
   sellFactor,
@@ -47,6 +58,7 @@ type ProductRow = {
 type ComboPartRow = {
   combo_id: number
   component_id: number
+  component_name: string
   portion: number
   component_stock: number | null
 }
@@ -69,15 +81,24 @@ function ProductCard({
   const stock = availableStock(product)
   const out = stock !== null && stock <= 0
   const sellLabel = sellUnitLabel(product.units)
+  const negativeParts = negativeComboParts(product)
+  const negativeNames = negativeParts
+    .map((part) => part.name || `#${part.componentId}`)
+    .join(', ')
 
   let badge: ReactNode
   if (stock === null) {
     badge = <span className="text-[10.5px] text-muted">{t('kasir.stockUnlimited')}</span>
   } else if (stock <= 0) {
-    badge = <span className="text-[10.5px] font-bold text-danger">{t('kasir.stockOut')}</span>
+    badge = (
+      <span className="text-[10.5px] font-bold text-danger">
+        {negativeParts.length > 0 ? t('kasir.stockNegative') : t('kasir.stockOut')}
+      </span>
+    )
   } else {
     const stockText =
-      product.type === 'combo' || (product.units.unit === 'pcs' && !product.units.packageName)
+      product.type === 'combo' ||
+      (product.units.unit === DEFAULT_UNIT && !product.units.packageName)
         ? format.count(stock)
         : formatStockQty(stock * (product.unitFactor ?? 1), product.units, format.locale)
     badge = (
@@ -110,12 +131,17 @@ function ProductCard({
       <span className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5">
         <span className="font-display text-[14px] font-extrabold tracking-[-.01em]">
           {format.money(product.price)}
-          {sellLabel !== 'pcs' && (
+          {sellLabel !== DEFAULT_UNIT && (
             <span className="text-[9.5px] font-bold text-muted">/{sellLabel}</span>
           )}
         </span>
         {badge}
       </span>
+      {negativeParts.length > 0 && (
+        <span className="line-clamp-2 text-[10px] leading-tight font-bold text-danger">
+          {t('kasir.comboNegativeInfo', { name: negativeNames })}
+        </span>
+      )}
     </button>
   )
 }
@@ -279,7 +305,8 @@ function CartSheet({
                   <div className="truncate text-[13px] font-semibold">{product.name}</div>
                   <div className="num mt-px text-[11px] text-muted">
                     {format.money(product.price)}
-                    {sellUnitLabel(product.units) !== 'pcs' && `/${sellUnitLabel(product.units)}`}
+                    {sellUnitLabel(product.units) !== DEFAULT_UNIT &&
+                      `/${sellUnitLabel(product.units)}`}
                   </div>
                 </div>
                 <div className="flex flex-none items-center overflow-hidden rounded-full border-[1.5px] border-ink bg-surface">
@@ -331,11 +358,11 @@ function CartSheet({
               <input
                 value={
                   discountType === 'nominal'
-                    ? groupDigits(discountInput, format.locale)
+                    ? formatMoneyInputValue(discountInput, format.locale)
                     : discountInput
                 }
                 onChange={(event) => onDiscountInput(event.target.value)}
-                inputMode="numeric"
+                inputMode={discountType === 'nominal' ? 'decimal' : 'numeric'}
                 placeholder="0"
                 aria-label={t('kasir.discountInputLabel')}
                 className="num min-w-0 flex-1 bg-transparent text-right text-[15px] font-bold text-ink outline-none placeholder:text-muted/70"
@@ -444,7 +471,8 @@ export function KasirScreen({
          ORDER BY c.sort_order, c.name`,
       ),
       dbQuery<ComboPartRow>(
-        `SELECT ci.combo_id, ci.component_id, ci.portion, c.stock AS component_stock
+        `SELECT ci.combo_id, ci.component_id, c.name AS component_name, ci.portion,
+                c.stock AS component_stock
          FROM combo_items ci
          JOIN products c ON c.id = ci.component_id
          JOIN products combo ON combo.id = ci.combo_id
@@ -458,6 +486,7 @@ export function KasirScreen({
           const parts = partsByCombo.get(row.combo_id) ?? []
           parts.push({
             componentId: row.component_id,
+            name: row.component_name,
             portion: row.portion,
             stock: row.component_stock,
           })
@@ -509,7 +538,10 @@ export function KasirScreen({
     .map((product) => ({ product, qty: cart[product.id] }))
   const itemCount = items.reduce((sum, item) => sum + item.qty, 0)
   const subtotal = items.reduce((sum, item) => sum + item.qty * item.product.price, 0)
-  const discountValue = Number(discountInput || 0)
+  const discountValue =
+    discountType === 'persen'
+      ? Math.min(100, Math.max(0, Math.floor(Number(discountInput || 0))))
+      : parseMoneyInput(discountInput)
   const discountAmount = computeDiscount(subtotal, discountType, discountValue)
   const total = subtotal - discountAmount
 
@@ -561,14 +593,25 @@ export function KasirScreen({
   }
 
   const changeDiscountType = (next: DiscountType) => {
+    if (next === discountType) return
+    if (next === 'persen') {
+      const whole = Math.floor(parseMoneyInput(discountInput) / 100)
+      setDiscountInput(discountInput === '' ? '' : String(Math.min(100, whole)))
+    } else {
+      const percent = Math.min(100, Math.max(0, Math.floor(Number(discountInput || 0))))
+      setDiscountInput(discountInput === '' ? '' : String(percent))
+    }
     setDiscountType(next)
-    if (next === 'persen' && Number(discountInput || 0) > 100) setDiscountInput('100')
   }
 
   const changeDiscountInput = (raw: string) => {
-    let digits = raw.replace(/\D/g, '').slice(0, 9)
-    if (discountType === 'persen' && digits !== '' && Number(digits) > 100) digits = '100'
-    setDiscountInput(digits)
+    if (discountType === 'persen') {
+      let digits = raw.replace(/\D/g, '').slice(0, 3)
+      if (digits !== '' && Number(digits) > 100) digits = '100'
+      setDiscountInput(digits)
+      return
+    }
+    setDiscountInput(sanitizeMoneyInput(raw, format.locale))
   }
 
   const handlePay = async (method: PaymentMethod, paid: number): Promise<PayOutcome> => {
@@ -577,7 +620,7 @@ export function KasirScreen({
     const result = await createSale({
       items: items.map(({ product, qty }) => ({ productId: product.id, qty })),
       discountType: hasDiscount ? discountType : null,
-      discountValue: hasDiscount ? Number(discountInput || 0) : 0,
+      discountValue: hasDiscount ? discountValue : 0,
       paymentMethodId: method.id,
       paymentMethodName: method.name,
       paid,
@@ -608,7 +651,7 @@ export function KasirScreen({
       })),
       subtotal,
       discountType: hasDiscount ? discountType : null,
-      discountValue: hasDiscount ? Number(discountInput || 0) : 0,
+      discountValue: hasDiscount ? discountValue : 0,
       discountAmount: result.discountAmount,
       total: result.total,
       paymentMethodName: method.name,

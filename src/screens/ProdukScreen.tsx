@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { Icon } from '../components/Icon'
 import { StockAdjustSheet } from '../components/StockAdjustSheet'
-import { Button, EmptyState, IconButton, PageHeader, Segmented } from '../components/ui'
+import { Button, Chip, EmptyState, IconButton, PageHeader, Segmented } from '../components/ui'
 import {
   deleteProduct,
   listAdminProducts,
@@ -10,8 +10,14 @@ import {
   saveProduct,
   type AdminProduct,
 } from '../db/products'
+import { listUnits, type UnitRow } from '../db/units'
 import { useI18n, type TranslationKey } from '../i18n/context'
-import { groupDigits } from '../lib/format'
+import {
+  centsToMoneyInput,
+  formatMoneyInputValue,
+  parseMoneyInput,
+  sanitizeMoneyInput,
+} from '../lib/money'
 import {
   PRODUCT_TYPES,
   TYPE_LABEL_KEY,
@@ -20,15 +26,14 @@ import {
   type ProductType,
 } from '../lib/product'
 import {
-  BASE_UNITS,
+  DEFAULT_UNIT,
   formatQty,
   formatStockQty,
-  normalizeBaseUnit,
+  normalizeUnit,
   sanitizeDecimalInput,
   sellUnitLabel,
   toBaseQty,
   unitsFromRow,
-  type BaseUnit,
   type ProductUnits,
 } from '../lib/units'
 
@@ -40,7 +45,16 @@ const TYPE_HINT_KEY: Record<ProductType, TranslationKey> = {
   combo: 'produk.typeHintCombo',
 }
 
-type FieldKey = 'name' | 'price' | 'stock' | 'combo' | 'barcode' | 'type' | 'package' | 'form'
+type FieldKey =
+  | 'name'
+  | 'price'
+  | 'stock'
+  | 'combo'
+  | 'barcode'
+  | 'type'
+  | 'package'
+  | 'unit'
+  | 'form'
 type FormErrors = Partial<Record<FieldKey, string>>
 type ComponentRow = { component_id: number; portion: number }
 
@@ -93,6 +107,12 @@ function ProductRow({
   if (product.type === 'standar') {
     if (product.stock === null) {
       badge = <span className="text-[10.5px] text-muted">{t('kasir.stockUnlimited')}</span>
+    } else if (product.stock < 0) {
+      badge = (
+        <span className="text-[10.5px] font-bold text-danger">
+          {formatStockQty(product.stock, units, format.locale)}
+        </span>
+      )
     } else if (product.stock <= 0) {
       badge = <span className="text-[10.5px] font-bold text-danger">{t('kasir.stockOut')}</span>
     } else {
@@ -154,7 +174,7 @@ function ProductRow({
         <span className="flex-none text-right">
           <span className="num block font-display text-[13px] font-extrabold">
             {format.money(product.price)}
-            {sellLabel && sellLabel !== 'pcs' && (
+            {sellLabel && sellLabel !== DEFAULT_UNIT && (
               <span className="text-[9.5px] font-bold text-muted">/{sellLabel}</span>
             )}
           </span>
@@ -197,7 +217,8 @@ function ProductForm({
   const [name, setName] = useState(product?.name ?? '')
   const [type, setType] = useState<ProductType>(product?.type ?? 'standar')
   const [categoryName, setCategoryName] = useState(product?.category_name ?? '')
-  const [unit, setUnit] = useState<BaseUnit>(normalizeBaseUnit(product?.unit))
+  const [unit, setUnit] = useState(() => normalizeUnit(product?.unit))
+  const [unitOptions, setUnitOptions] = useState<UnitRow[] | null>(null)
   const [packageName, setPackageName] = useState(product?.package_name ?? '')
   const [packageFactor, setPackageFactor] = useState(
     product?.package_factor ? String(product.package_factor) : '',
@@ -206,8 +227,10 @@ function ProductForm({
     product?.sell_by_package === 1 && Boolean(product.package_name),
   )
   const [stockInputUnit, setStockInputUnit] = useState<'base' | 'package'>('base')
-  const [price, setPrice] = useState(product ? String(product.price) : '')
-  const [cost, setCost] = useState(product && product.cost > 0 ? String(product.cost) : '')
+  const [price, setPrice] = useState(product ? centsToMoneyInput(product.price) : '')
+  const [cost, setCost] = useState(
+    product && product.cost > 0 ? centsToMoneyInput(product.cost) : '',
+  )
   const [stockMode, setStockMode] = useState<'limited' | 'unlimited'>(
     product && product.stock === null ? 'unlimited' : 'limited',
   )
@@ -228,7 +251,7 @@ function ProductForm({
 
   const isComponent = Boolean(product?.used_combos)
   const existingStock = product && product.stock !== null ? product.stock : null
-  const unitLocked = product?.type === 'standar' && existingStock !== null && existingStock > 0
+  const unitLocked = product?.type === 'standar' && existingStock !== null && existingStock !== 0
   const trimmedPackageName = packageName.trim()
   const packageFactorValue = Math.floor(Number(packageFactor || 0))
   const packageValid =
@@ -241,10 +264,10 @@ function ProductForm({
           packageFactor: packageValid ? packageFactorValue : null,
           sellByPackage: packageValid && sellByPackage,
         }
-      : { unit: 'pcs', packageName: null, packageFactor: null, sellByPackage: false }
+      : { unit: DEFAULT_UNIT, packageName: null, packageFactor: null, sellByPackage: false }
   const sellLabel = sellUnitLabel(formUnits)
-  const priceValue = Number(price || 0)
-  const costValue = Number(cost || 0)
+  const priceValue = parseMoneyInput(price)
+  const costValue = parseMoneyInput(cost)
   const isZeroPrice = price.trim() !== '' && priceValue === 0
   const isLoss = price.trim() !== '' && costValue > 0 && priceValue < costValue
   const stockByPackage = stockInputUnit === 'package' && packageValid
@@ -262,6 +285,23 @@ function ProductForm({
       : existingStock !== null
         ? existingStock
         : stockParsed
+
+  useEffect(() => {
+    let cancelled = false
+    listUnits().then(
+      (rows) => {
+        if (!cancelled) setUnitOptions(rows)
+      },
+      () => {
+        if (!cancelled) {
+          setUnitOptions([{ id: 0, name: DEFAULT_UNIT, sort_order: 0, is_default: 1 }])
+        }
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     if (!pickerOpen) return
@@ -396,6 +436,8 @@ function ProductForm({
         })
       } else if (result.code === 'component_type') {
         setErrors({ type: t('produk.componentTypeBlocked', { names: result.detail }) })
+      } else if (result.code === 'invalid_unit') {
+        setErrors({ unit: t('produk.unitInvalid') })
       } else {
         setErrors({ form: t('produk.saveError') })
       }
@@ -555,18 +597,33 @@ function ProductForm({
                   <Field
                     label={t('produk.baseUnit')}
                     hint={unitLocked ? t('produk.unitLocked') : t('produk.baseUnitHint')}
+                    error={errors.unit}
                   >
                     {unitLocked ? (
                       <span className="inline-flex rounded-full border-[1.5px] border-ink bg-ink px-3 py-1.5 text-[11px] font-bold text-on-primary">
                         {unit}
                       </span>
+                    ) : unitOptions === null ? (
+                      <p className="text-[11.5px] text-muted">{t('produk.unitsLoading')}</p>
                     ) : (
-                      <Segmented
-                        value={unit}
-                        onChange={setUnit}
-                        ariaLabel={t('produk.baseUnit')}
-                        options={BASE_UNITS.map((value) => ({ value, label: value }))}
-                      />
+                      <div
+                        role="group"
+                        aria-label={t('produk.baseUnit')}
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {unitOptions.map((item) => (
+                          <Chip
+                            key={item.id}
+                            active={unit === item.name}
+                            onClick={() => {
+                              setUnit(item.name)
+                              clearError('unit')
+                            }}
+                          >
+                            {item.name}
+                          </Chip>
+                        ))}
+                      </div>
                     )}
                   </Field>
 
@@ -648,10 +705,10 @@ function ProductForm({
                       )}
                       <input
                         id="product-price"
-                        inputMode="numeric"
-                        value={groupDigits(price, format.locale)}
+                        inputMode="decimal"
+                        value={formatMoneyInputValue(price, format.locale)}
                         onChange={(event) => {
-                          setPrice(digitsOnly(event.target.value, 9))
+                          setPrice(sanitizeMoneyInput(event.target.value, format.locale))
                           clearError('price')
                         }}
                         placeholder="0"
@@ -668,16 +725,18 @@ function ProductForm({
                       )}
                       <input
                         id="product-cost"
-                        inputMode="numeric"
-                        value={groupDigits(cost, format.locale)}
-                        onChange={(event) => setCost(digitsOnly(event.target.value, 9))}
+                        inputMode="decimal"
+                        value={formatMoneyInputValue(cost, format.locale)}
+                        onChange={(event) =>
+                          setCost(sanitizeMoneyInput(event.target.value, format.locale))
+                        }
                         placeholder="0"
                         className="num min-w-0 flex-1 bg-transparent text-[16px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-muted/70"
                       />
                     </div>
                   </Field>
                 </div>
-                {sellLabel !== 'pcs' && (
+                {sellLabel !== DEFAULT_UNIT && (
                   <p className="mt-1 text-[11px] text-muted">
                     {t('produk.pricePerUnit', { unit: sellLabel })}
                   </p>
@@ -861,9 +920,11 @@ function ProductForm({
                         const info = productById.get(row.component_id)
                         const label = info?.name ?? `#${row.component_id}`
                         const infoUnits = info ? unitsFromRow(info) : null
-                        const componentUnit = info ? normalizeBaseUnit(info.unit) : 'pcs'
+                        const componentUnit = info ? normalizeUnit(info.unit) : DEFAULT_UNIT
+                        const negative =
+                          info !== undefined && info.stock !== null && info.stock < 0
                         const portionCount =
-                          info && info.stock !== null && row.portion > 0
+                          info && info.stock !== null && info.stock >= 0 && row.portion > 0
                             ? Math.floor(info.stock / row.portion)
                             : null
                         return (
@@ -875,15 +936,34 @@ function ProductForm({
                               <span className="block truncate text-[12.5px] font-semibold">
                                 {label}
                               </span>
-                              <span className="block text-[10.5px] text-muted">
-                                {!info || info.stock === null || !infoUnits
-                                  ? t('kasir.stockUnlimited')
-                                  : t('kasir.stock', {
-                                      count: formatStockQty(info.stock, infoUnits, format.locale),
-                                    })}
-                                {portionCount !== null &&
+                              <span
+                                className={`block text-[10.5px] ${
+                                  negative ? 'font-semibold text-danger' : 'text-muted'
+                                }`}
+                              >
+                                {negative && info && infoUnits
+                                  ? t('produk.comboNegativeInfo', {
+                                      count: formatStockQty(info.stock ?? 0, infoUnits, format.locale),
+                                    })
+                                  : !info || info.stock === null || !infoUnits
+                                    ? t('kasir.stockUnlimited')
+                                    : t('kasir.stock', {
+                                        count: formatStockQty(info.stock, infoUnits, format.locale),
+                                      })}
+                                {!negative &&
+                                  portionCount !== null &&
                                   ` · ${t('produk.comboPortionAvail', { count: portionCount })}`}
                               </span>
+                              {negative && info && (
+                                <button
+                                  type="button"
+                                  onClick={() => onAdjust(info)}
+                                  className="mt-1 inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-primary-soft px-2 py-0.5 text-[10px] font-bold text-danger"
+                                >
+                                  <Icon name="sliders" className="size-3" />
+                                  {t('produk.adjustStock')}
+                                </button>
+                              )}
                             </span>
                             <span className="flex flex-none items-center gap-1 rounded-[12px] border-[1.5px] border-ink bg-surface px-2">
                               <span className="text-[10.5px] font-semibold text-muted">
@@ -971,7 +1051,7 @@ function ProductForm({
                                   </span>
                                   <span className="num flex-none text-[11px] text-muted">
                                     {format.money(item.price)}
-                                    {itemLabel !== 'pcs' && `/${itemLabel}`}
+                                    {itemLabel !== DEFAULT_UNIT && `/${itemLabel}`}
                                   </span>
                                   <Icon name="plus" className="size-4 flex-none text-primary" />
                                 </button>

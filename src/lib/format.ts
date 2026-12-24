@@ -1,3 +1,5 @@
+import { formatMoneyCents } from './money'
+
 export type NumberFormat = 'id' | 'intl'
 
 export type FormatSettings = {
@@ -38,9 +40,9 @@ export function normalizeCurrencyPrefix(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_CURRENCY_PREFIX_LENGTH)
 }
 
+// `amount` is integer cents; whole amounts stay compact, fractional show 2 decimals.
 export function formatMoney(amount: number, locale: string, currencyPrefix: string) {
-  const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(amount)
-  return currencyPrefix ? `${currencyPrefix} ${value}` : value
+  return formatMoneyCents(amount, locale, currencyPrefix)
 }
 
 export function formatCount(value: number, locale: string) {

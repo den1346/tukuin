@@ -1,7 +1,8 @@
 import { dbQuery, dbRun, dbTx } from './client'
 import type { SqlStatement } from './protocol'
 import type { ProductType } from '../lib/product'
-import { unitsFromRow, type BaseUnit } from '../lib/units'
+import { clampCents } from '../lib/money'
+import { DEFAULT_UNIT, unitsFromRow } from '../lib/units'
 
 export type AdminProduct = {
   id: number
@@ -16,7 +17,7 @@ export type AdminProduct = {
   combo_count: number
   used_combos: string | null
   tampil_di_kasir: number
-  unit: BaseUnit
+  unit: string
   package_name: string | null
   package_factor: number | null
   sell_by_package: number
@@ -27,7 +28,7 @@ export type ComboComponent = {
   name: string
   portion: number
   stock: number | null
-  unit: BaseUnit
+  unit: string
   package_name: string | null
   package_factor: number | null
   sell_by_package: number
@@ -43,7 +44,7 @@ export type ProductInput = {
   stock: number | null
   barcode: string | null
   tampilDiKasir: boolean
-  unit: BaseUnit
+  unit: string
   packageName: string | null
   packageFactor: number | null
   sellByPackage: boolean
@@ -52,7 +53,11 @@ export type ProductInput = {
 
 export type SaveProductResult =
   | { ok: true; id: number }
-  | { ok: false; code: 'barcode_taken' | 'component_type' | 'invalid_component'; detail: string }
+  | {
+      ok: false
+      code: 'barcode_taken' | 'component_type' | 'invalid_component' | 'invalid_unit'
+      detail: string
+    }
 
 export type DeleteProductResult =
   | { ok: true }
@@ -176,14 +181,23 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
     previousComponentIds = rows.map((row) => row.component_id)
   }
 
-  const price = Math.max(0, Math.round(input.price))
-  const cost = Math.max(0, Math.round(input.cost))
+  const price = clampCents(input.price)
+  const cost = clampCents(input.cost)
   const stock = input.type === 'standar' ? input.stock : null
+  let resolvedUnit = DEFAULT_UNIT
+  if (!isCombo) {
+    const unitName = input.unit.trim()
+    const unitRows = unitName
+      ? await dbQuery<{ name: string }>('SELECT name FROM units WHERE name = ?', [unitName])
+      : []
+    if (!unitRows[0]) return { ok: false, code: 'invalid_unit', detail: '' }
+    resolvedUnit = unitRows[0].name
+  }
   const units = unitsFromRow(
     isCombo
-      ? { unit: 'pcs', package_name: null, package_factor: null, sell_by_package: 0 }
+      ? { unit: DEFAULT_UNIT, package_name: null, package_factor: null, sell_by_package: 0 }
       : {
-          unit: input.unit,
+          unit: resolvedUnit,
           package_name: input.packageName,
           package_factor: input.packageFactor,
           sell_by_package: input.sellByPackage ? 1 : 0,

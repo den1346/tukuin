@@ -1,8 +1,7 @@
-export const BASE_UNITS = ['g', 'ml', 'pcs'] as const
-export type BaseUnit = (typeof BASE_UNITS)[number]
+export const DEFAULT_UNIT = 'pcs'
 
 export type ProductUnits = {
-  unit: BaseUnit
+  unit: string
   packageName: string | null
   packageFactor: number | null
   sellByPackage: boolean
@@ -15,12 +14,17 @@ type UnitRow = {
   sell_by_package?: number | boolean | null
 }
 
-export function normalizeBaseUnit(value: string | null | undefined): BaseUnit {
-  return value === 'g' || value === 'ml' || value === 'pcs' ? value : 'pcs'
+export function normalizeUnit(value: string | null | undefined): string {
+  const trimmed = (value ?? '').trim()
+  return trimmed || DEFAULT_UNIT
+}
+
+export function isDefaultUnit(unit: string): boolean {
+  return unit === DEFAULT_UNIT
 }
 
 export function unitsFromRow(row: UnitRow): ProductUnits {
-  const unit = normalizeBaseUnit(row.unit)
+  const unit = normalizeUnit(row.unit)
   const packageName = (row.package_name ?? '').trim()
   const rawFactor = Number(row.package_factor ?? 0)
   const hasPackage = packageName !== '' && Number.isFinite(rawFactor) && rawFactor >= 2
@@ -55,7 +59,7 @@ export function formatStockQty(stock: number, units: ProductUnits, locale: strin
 
 export function itemNameWithUnit(name: string, units: ProductUnits): string {
   const label = sellUnitLabel(units)
-  return label === 'pcs' ? name : `${name} (${label})`
+  return isDefaultUnit(label) ? name : `${name} (${label})`
 }
 
 export function hasPackage(units: ProductUnits): boolean {

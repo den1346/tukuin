@@ -59,7 +59,7 @@ export function StockAdjustSheet({
   const units = product.units
   const packageMode = hasPackage(units)
   const [current, setCurrent] = useState(product.stock)
-  const [mode, setMode] = useState<StockAdjustMode>('tambah')
+  const [mode, setMode] = useState<StockAdjustMode>(product.stock < 0 ? 'set' : 'tambah')
   const [inputUnit, setInputUnit] = useState<'base' | 'package'>('base')
   const [qtyInput, setQtyInput] = useState('')
   const [note, setNote] = useState('')
@@ -93,6 +93,7 @@ export function StockAdjustSheet({
   }, [saving, onClose])
 
   const multiplier = inputUnit === 'package' && units.packageFactor ? units.packageFactor : 1
+  const negative = current < 0
   const parsedQty = qtyInput === '' ? null : toBaseQty(qtyInput, multiplier)
   const fractional = qtyInput !== '' && parsedQty === null
   const qtyBase = parsedQty ?? 0
@@ -203,17 +204,28 @@ export function StockAdjustSheet({
               </span>
             </div>
 
-            <div>
-              <span className="mb-1.5 block text-[11.5px] font-bold text-ink">
-                {t('produk.adjustMode')}
-              </span>
-              <Segmented
-                value={mode}
-                onChange={changeMode}
-                ariaLabel={t('produk.adjustMode')}
-                options={modeOptions}
-              />
-            </div>
+            {negative ? (
+              <p
+                role="alert"
+                className="rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-xs font-semibold text-danger"
+              >
+                {t('produk.adjustNegativeInfo', {
+                  count: formatStockQty(current, units, format.locale),
+                })}
+              </p>
+            ) : (
+              <div>
+                <span className="mb-1.5 block text-[11.5px] font-bold text-ink">
+                  {t('produk.adjustMode')}
+                </span>
+                <Segmented
+                  value={mode}
+                  onChange={changeMode}
+                  ariaLabel={t('produk.adjustMode')}
+                  options={modeOptions}
+                />
+              </div>
+            )}
 
             <div>
               <div className="flex items-center gap-2">

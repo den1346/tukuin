@@ -209,4 +209,109 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_transaction_deductions_product ON transaction_deductions (product_id);
     `,
   },
+  {
+    version: 5,
+    sql: `
+      CREATE TABLE stock_adjustments_v5 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+        product_name TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('tambah', 'kurang', 'set')),
+        qty INTEGER NOT NULL CHECK (qty >= 0),
+        before_stock INTEGER NOT NULL,
+        after_stock INTEGER NOT NULL CHECK (after_stock >= 0),
+        note TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      INSERT INTO stock_adjustments_v5
+        (id, product_id, product_name, mode, qty, before_stock, after_stock, note, created_at)
+      SELECT id, product_id, product_name, mode, qty, before_stock, after_stock, note, created_at
+        FROM stock_adjustments;
+
+      DROP TABLE stock_adjustments;
+      ALTER TABLE stock_adjustments_v5 RENAME TO stock_adjustments;
+
+      CREATE INDEX idx_stock_adjustments_product ON stock_adjustments (product_id);
+      CREATE INDEX idx_stock_adjustments_created_at ON stock_adjustments (created_at);
+    `,
+  },
+  {
+    version: 6,
+    sql: `
+      UPDATE products
+         SET price = price * 100,
+             cost = cost * 100;
+
+      UPDATE transactions
+         SET subtotal = subtotal * 100,
+             discount_value = CASE
+               WHEN discount_type = 'nominal' THEN discount_value * 100
+               ELSE discount_value
+             END,
+             discount_amount = discount_amount * 100,
+             total = total * 100,
+             paid = paid * 100,
+             change = change * 100;
+
+      UPDATE transaction_items
+         SET price = price * 100,
+             cost = cost * 100,
+             subtotal = subtotal * 100;
+    `,
+  },
+  {
+    version: 7,
+    sql: `
+      CREATE TABLE units (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1))
+      );
+
+      INSERT INTO units (name, sort_order, is_default) VALUES
+        ('pcs', 0, 1),
+        ('g', 1, 0),
+        ('ml', 2, 0);
+
+      CREATE TABLE products_v7 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+        type TEXT NOT NULL DEFAULT 'standar'
+          CHECK (type IN ('standar', 'combo')),
+        price INTEGER NOT NULL DEFAULT 0 CHECK (price >= 0),
+        cost INTEGER NOT NULL DEFAULT 0 CHECK (cost >= 0),
+        stock INTEGER CHECK (stock IS NULL OR stock >= 0),
+        barcode TEXT,
+        tampil_di_kasir INTEGER NOT NULL DEFAULT 1 CHECK (tampil_di_kasir IN (0, 1)),
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        unit TEXT NOT NULL DEFAULT 'pcs'
+          REFERENCES units(name) ON UPDATE CASCADE ON DELETE RESTRICT,
+        package_name TEXT,
+        package_factor INTEGER CHECK (package_factor IS NULL OR package_factor >= 2),
+        sell_by_package INTEGER NOT NULL DEFAULT 0 CHECK (sell_by_package IN (0, 1))
+      );
+
+      INSERT INTO products_v7
+        (id, name, category_id, type, price, cost, stock, barcode, tampil_di_kasir, active,
+         created_at, updated_at, unit, package_name, package_factor, sell_by_package)
+      SELECT
+        id, name, category_id, type, price, cost, stock, barcode, tampil_di_kasir, active,
+        created_at, updated_at, unit, package_name, package_factor, sell_by_package
+      FROM products;
+
+      DROP TABLE products;
+      ALTER TABLE products_v7 RENAME TO products;
+
+      CREATE UNIQUE INDEX idx_products_barcode
+        ON products (barcode)
+        WHERE barcode IS NOT NULL AND barcode <> '';
+      CREATE INDEX idx_products_category ON products (category_id);
+      CREATE INDEX idx_products_active ON products (active);
+    `,
+  },
 ]

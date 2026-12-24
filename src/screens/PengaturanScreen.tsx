@@ -18,14 +18,32 @@ import {
 } from '../db/payment-methods'
 import type { DbInfo } from '../db/protocol'
 import {
+  deleteUnit,
+  listUnits,
+  MAX_UNIT_NAME_LENGTH,
+  saveUnit,
+  type UnitRow,
+} from '../db/units'
+import {
+  loadPrinterSettings,
   removePin,
   saveFormatSettings,
   savePin,
+  savePrinterDevice,
+  savePrinterWidth,
   saveProfile,
   verifyStoredPin,
+  type PrinterSettings,
   type SetupState,
   type StoreProfile,
 } from '../db/settings'
+import {
+  isBluetoothPrinterSupported,
+  pickBluetoothPrinter,
+  printWithSavedOrChooser,
+  PrinterError,
+} from '../lib/bluetooth-printer'
+import { buildTestPrintEscPos } from '../lib/escpos'
 import { useI18n, type TranslationKey } from '../i18n/context'
 import {
   createFormatter,
@@ -38,6 +56,7 @@ import { detectDevice } from '../lib/platform'
 import { formatDateTime } from '../lib/receipt'
 
 type PinMode = 'set' | 'change' | 'remove'
+type SettingsTab = 'toko' | 'aplikasi' | 'data'
 type PinFieldErrors = { current?: TranslationKey; pin?: TranslationKey; confirm?: TranslationKey }
 
 const SHEET =
@@ -53,6 +72,16 @@ const DANGER_BUTTON =
 
 function sanitizePin(value: string) {
   return value.replace(/\D/g, '').slice(0, 6)
+}
+
+function printerErrorKey(error: unknown): TranslationKey {
+  const code = error instanceof PrinterError ? error.code : null
+  if (code === 'unsupported') return 'printer.unsupported'
+  if (code === 'cancelled') return 'printer.cancelled'
+  if (code === 'not_compatible') return 'printer.sppOnly'
+  if (code === 'connect_failed') return 'printer.connectFailed'
+  if (code === 'write_failed') return 'printer.writeFailed'
+  return 'printer.genericError'
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
@@ -342,6 +371,94 @@ function PaymentMethodSheet({
   )
 }
 
+function UnitSheet({
+  unit,
+  onClose,
+  onSaved,
+}: {
+  unit: UnitRow | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { t } = useI18n()
+  const [name, setName] = useState(unit?.name ?? '')
+  const [error, setError] = useState<'empty' | 'duplicate' | 'too_long' | 'save' | null>(null)
+  const [saving, setSaving] = useState(false)
+  const title = unit ? t('pengaturan.editUnitTitle') : t('pengaturan.addUnitTitle')
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!name.trim()) {
+      setError('empty')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const result = await saveUnit({ id: unit?.id, name })
+      if (result.ok) {
+        onSaved()
+        return
+      }
+      setSaving(false)
+      if (result.code === 'empty') setError('empty')
+      else if (result.code === 'duplicate') setError('duplicate')
+      else if (result.code === 'too_long') setError('too_long')
+      else setError('save')
+    } catch {
+      setSaving(false)
+      setError('save')
+    }
+  }
+
+  const message =
+    error === 'empty'
+      ? t('pengaturan.unitNameRequired')
+      : error === 'duplicate'
+        ? t('pengaturan.unitDuplicate')
+        : error === 'too_long'
+          ? t('pengaturan.unitTooLong', { max: MAX_UNIT_NAME_LENGTH })
+          : error === 'save'
+            ? t('pengaturan.unitSaveError')
+            : undefined
+
+  return (
+    <SheetFrame title={title} onClose={onClose} busy={saving}>
+      <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+        <div className={`${SHEET_BODY} space-y-3.5`}>
+          <Field
+            id="unit-name"
+            label={t('pengaturan.unitName')}
+            hint={t('pengaturan.unitHint')}
+            error={message}
+          >
+            <input
+              id="unit-name"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                setError(null)
+              }}
+              className={INPUT_CLASS}
+              placeholder={t('pengaturan.unitNamePh')}
+              autoComplete="off"
+              maxLength={MAX_UNIT_NAME_LENGTH}
+              aria-invalid={Boolean(error)}
+              aria-describedby="unit-name-msg"
+              autoFocus
+            />
+          </Field>
+        </div>
+        <div className={SHEET_FOOTER}>
+          <Button type="submit" icon="check" disabled={saving}>
+            {saving ? t('pengaturan.saving') : t('pengaturan.save')}
+          </Button>
+        </div>
+      </form>
+    </SheetFrame>
+  )
+}
+
 function PinSheet({
   mode,
   onClose,
@@ -549,13 +666,26 @@ export function PengaturanScreen({
   const [formatError, setFormatError] = useState(false)
   const [methods, setMethods] = useState<PaymentMethodRow[] | null>(null)
   const [methodsReload, setMethodsReload] = useState(0)
+  const [units, setUnits] = useState<UnitRow[] | null>(null)
+  const [unitsReload, setUnitsReload] = useState(0)
   const [profileOpen, setProfileOpen] = useState(false)
   const [methodSheet, setMethodSheet] = useState<{ method: PaymentMethodRow | null } | null>(null)
+  const [unitSheet, setUnitSheet] = useState<{ unit: UnitRow | null } | null>(null)
   const [pinSheet, setPinSheet] = useState<PinMode | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PaymentMethodRow | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState(false)
+  const [unitDeleteTarget, setUnitDeleteTarget] = useState<UnitRow | null>(null)
+  const [deletingUnit, setDeletingUnit] = useState(false)
+  const [unitDeleteError, setUnitDeleteError] = useState<string | null>(null)
+  const [printer, setPrinter] = useState<PrinterSettings | null>(null)
+  const [printerReload, setPrinterReload] = useState(0)
+  const [printerPickBusy, setPrinterPickBusy] = useState(false)
+  const [printerTestBusy, setPrinterTestBusy] = useState(false)
+  const [printerError, setPrinterError] = useState<TranslationKey | null>(null)
+  const [bluetoothSupported] = useState(() => isBluetoothPrinterSupported())
   const [toast, setToast] = useState<string | null>(null)
+  const [sectionTab, setSectionTab] = useState<SettingsTab>('toko')
   const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null)
   const [backupReload, setBackupReload] = useState(0)
   const [downloading, setDownloading] = useState(false)
@@ -592,6 +722,38 @@ export function PengaturanScreen({
 
   useEffect(() => {
     let cancelled = false
+    listUnits().then(
+      (rows) => {
+        if (!cancelled) setUnits(rows)
+      },
+      () => {
+        if (!cancelled) setUnits((prev) => prev ?? [])
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [unitsReload])
+
+  useEffect(() => {
+    let cancelled = false
+    loadPrinterSettings().then(
+      (settings) => {
+        if (!cancelled) setPrinter(settings)
+      },
+      () => {
+        if (!cancelled) {
+          setPrinter((prev) => prev ?? { paperWidth: 58, deviceId: null, deviceName: null })
+        }
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [printerReload])
+
+  useEffect(() => {
+    let cancelled = false
     loadBackupStatus().then(
       (status) => {
         if (!cancelled) setBackupStatus(status)
@@ -615,7 +777,18 @@ export function PengaturanScreen({
 
   useEffect(() => {
     if (!focusBackup) return
-    backupRef.current?.scrollIntoView({ block: 'start' })
+    let scrollTimer = 0
+    const tabTimer = window.setTimeout(() => {
+      setSectionTab('data')
+      scrollTimer = window.setTimeout(
+        () => backupRef.current?.scrollIntoView({ block: 'start' }),
+        0,
+      )
+    }, 0)
+    return () => {
+      window.clearTimeout(tabTimer)
+      window.clearTimeout(scrollTimer)
+    }
   }, [focusBackup])
 
   const dbSubtitle =
@@ -641,6 +814,12 @@ export function PengaturanScreen({
     setToast(t('pengaturan.methodSaved'))
   }
 
+  const handleUnitSaved = () => {
+    setUnitSheet(null)
+    setUnitsReload((value) => value + 1)
+    setToast(t('pengaturan.unitSaved'))
+  }
+
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return
     setDeleting(true)
@@ -662,8 +841,93 @@ export function PengaturanScreen({
     }
   }
 
-  const handlePinDone = (hasPin: boolean) => {
-    setPinSheet(null)
+  const confirmDeleteUnit = async () => {
+    if (!unitDeleteTarget || deletingUnit) return
+    setDeletingUnit(true)
+    setUnitDeleteError(null)
+    try {
+      const result = await deleteUnit(unitDeleteTarget.id)
+      if (!result.ok) {
+        setDeletingUnit(false)
+        setUnitDeleteError(
+          result.code === 'in_use'
+            ? t('pengaturan.unitInUse', { count: result.count ?? 0 })
+            : t('pengaturan.unitDeleteError'),
+        )
+        return
+      }
+      setDeletingUnit(false)
+      setUnitDeleteTarget(null)
+      setUnitsReload((value) => value + 1)
+      setToast(t('pengaturan.unitDeleted'))
+    } catch {
+      setDeletingUnit(false)
+      setUnitDeleteError(t('pengaturan.unitDeleteError'))
+    }
+  }
+
+  const handlePrinterWidth = async (value: string) => {
+    const paperWidth = value === '80' ? 80 : 58
+    setPrinter((prev) => (prev ? { ...prev, paperWidth } : prev))
+    setPrinterError(null)
+    try {
+      await savePrinterWidth(paperWidth)
+    } catch {
+      setPrinterError('pengaturan.printerSaveError')
+      setPrinterReload((value) => value + 1)
+    }
+  }
+
+  const handleChoosePrinter = async () => {
+    if (printerPickBusy || printerTestBusy || !bluetoothSupported) return
+    setPrinterPickBusy(true)
+    setPrinterError(null)
+    try {
+      const info = await pickBluetoothPrinter()
+      await savePrinterDevice({ id: info.id, name: info.name })
+      setPrinter((prev) =>
+        prev ? { ...prev, deviceId: info.id, deviceName: info.name } : prev,
+      )
+      setToast(t('pengaturan.printerSaved'))
+    } catch (error) {
+      setPrinterError(printerErrorKey(error))
+    } finally {
+      setPrinterPickBusy(false)
+    }
+  }
+
+  const handleTestPrint = async () => {
+    if (printerTestBusy || printerPickBusy || !bluetoothSupported || !printer) return
+    setPrinterTestBusy(true)
+    setPrinterError(null)
+    try {
+      const bytes = buildTestPrintEscPos({
+        width: printer.paperWidth,
+        title: name.trim() || 'Tukuin',
+        lines: [
+          t('pengaturan.printerTestHeading'),
+          t('pengaturan.printerTestWidth', { width: printer.paperWidth }),
+        ],
+      })
+      const info = await printWithSavedOrChooser(bytes, {
+        deviceId: printer.deviceId,
+        deviceName: printer.deviceName,
+      })
+      if (info.id !== printer.deviceId || info.name !== printer.deviceName) {
+        await savePrinterDevice({ id: info.id, name: info.name })
+        setPrinter((prev) =>
+          prev ? { ...prev, deviceId: info.id, deviceName: info.name } : prev,
+        )
+      }
+      setToast(t('pengaturan.printerTestSent'))
+    } catch (error) {
+      setPrinterError(printerErrorKey(error))
+    } finally {
+      setPrinterTestBusy(false)
+    }
+  }
+
+  const handlePinDone = (hasPin: boolean) => {    setPinSheet(null)
     onPinChanged(hasPin)
     setToast(t(hasPin ? 'pengaturan.pinSaved' : 'pengaturan.pinRemoved'))
   }
@@ -785,6 +1049,8 @@ export function PengaturanScreen({
       setRestoring(false)
       setRestoreCandidate(null)
       setMethodsReload((value) => value + 1)
+      setUnitsReload((value) => value + 1)
+      setPrinterReload((value) => value + 1)
       setBackupReload((value) => value + 1)
       setToast(t('pengaturan.restoreDone'))
     } catch {
@@ -798,6 +1064,21 @@ export function PengaturanScreen({
       <div className="flex-1 overflow-y-auto px-4 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <PageHeader title={t('pengaturan.title')} subtitle={t('pengaturan.subtitle')} />
 
+        <div className="mb-2.5 flex">
+          <Segmented
+            value={sectionTab}
+            onChange={setSectionTab}
+            ariaLabel={t('pengaturan.tabsLabel')}
+            options={[
+              { value: 'toko', label: t('pengaturan.tabToko') },
+              { value: 'aplikasi', label: t('pengaturan.tabAplikasi') },
+              { value: 'data', label: t('pengaturan.tabData') },
+            ]}
+          />
+        </div>
+
+        {sectionTab === 'toko' && (
+          <>
         <SectionLabel>{t('pengaturan.profileSub')}</SectionLabel>
         <Card>
           <div className="flex items-center gap-3 p-3.5">
@@ -877,6 +1158,161 @@ export function PengaturanScreen({
           {t('pengaturan.paymentsHint')}
         </p>
 
+        <SectionLabel>{t('pengaturan.units')}</SectionLabel>
+        <Card>
+          {units === null ? (
+            <p className="p-3 text-[12px] text-muted">{t('pengaturan.unitsLoading')}</p>
+          ) : (
+            <ul>
+              {units.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center gap-2.5 border-b border-dashed border-line-soft p-3"
+                >
+                  <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
+                    <Icon name="box" className="size-[17px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-semibold">{item.name}</div>
+                    <div className="mt-px text-[11px] text-muted">
+                      {item.is_default === 1
+                        ? t('pengaturan.unitDefaultHint')
+                        : t('pengaturan.unitCustomHint')}
+                    </div>
+                  </div>
+                  {item.is_default === 0 && (
+                    <div className="flex flex-none items-center gap-1.5">
+                      <IconButton
+                        icon="edit"
+                        label={t('pengaturan.editUnit', { name: item.name })}
+                        size="sm"
+                        onClick={() => setUnitSheet({ unit: item })}
+                      />
+                      <IconButton
+                        icon="trash"
+                        label={t('pengaturan.deleteUnit', { name: item.name })}
+                        size="sm"
+                        onClick={() => {
+                          setUnitDeleteError(null)
+                          setUnitDeleteTarget(item)
+                        }}
+                      />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            onClick={() => setUnitSheet({ unit: null })}
+            className="flex w-full items-center justify-center gap-1.5 rounded-b-[15px] px-3 py-3 text-[12.5px] font-bold text-primary"
+          >
+            <Icon name="plus" className="size-4" />
+            {t('pengaturan.addUnit')}
+          </button>
+        </Card>
+        <p className="mx-0.5 mt-1.5 text-[11px] leading-relaxed text-muted">
+          {t('pengaturan.unitsHint')}
+        </p>
+
+        <SectionLabel>{t('pengaturan.printer')}</SectionLabel>
+        <Card>
+          {printer === null ? (
+            <p className="p-3 text-[12px] text-muted">{t('pengaturan.printerLoading')}</p>
+          ) : (
+            <div className="space-y-3 p-3">
+              <div>
+                <div className="text-[13px] font-semibold">
+                  {t('pengaturan.printerWidth')}
+                </div>
+                <div className="mt-px text-[11px] leading-snug text-muted">
+                  {t('pengaturan.printerWidthHint')}
+                </div>
+                <div className="mt-2">
+                  <Segmented
+                    value={String(printer.paperWidth)}
+                    onChange={(value) => {
+                      void handlePrinterWidth(value)
+                    }}
+                    ariaLabel={t('pengaturan.printerWidth')}
+                    options={[
+                      { value: '58', label: t('pengaturan.printer58') },
+                      { value: '80', label: t('pengaturan.printer80') },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-line-soft pt-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
+                    <Icon name="printer" className="size-[17px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-semibold">
+                      {t('pengaturan.printerDevice')}
+                    </div>
+                    <div className="mt-px truncate text-[11px] text-muted">
+                      {printer.deviceName ?? t('pengaturan.printerNone')}
+                    </div>
+                  </div>
+                </div>
+
+                {!bluetoothSupported ? (
+                  <p
+                    role="alert"
+                    className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+                  >
+                    {t('printer.unsupported')}
+                  </p>
+                ) : printerError ? (
+                  <p
+                    role="alert"
+                    className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+                  >
+                    {t(printerError)}
+                  </p>
+                ) : null}
+
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <Button
+                    variant="ghost"
+                    icon="search"
+                    disabled={!bluetoothSupported || printerPickBusy || printerTestBusy}
+                    onClick={() => {
+                      void handleChoosePrinter()
+                    }}
+                  >
+                    {printerPickBusy
+                      ? t('pengaturan.printerChooseBusy')
+                      : t('pengaturan.printerChoose')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    icon="printer"
+                    disabled={!bluetoothSupported || printerTestBusy || printerPickBusy}
+                    onClick={() => {
+                      void handleTestPrint()
+                    }}
+                  >
+                    {printerTestBusy
+                      ? t('pengaturan.printerTestBusy')
+                      : t('pengaturan.printerTest')}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </Card>
+        <p className="mx-0.5 mt-1.5 text-[11px] leading-relaxed text-muted">
+          {t('pengaturan.printerHint')}
+        </p>
+          </>
+        )}
+
+        {sectionTab === 'aplikasi' && (
+          <>
         <SectionLabel>{t('pengaturan.security')}</SectionLabel>
         <Card>
           <div className="flex items-center gap-2.5 p-3">
@@ -1013,7 +1449,7 @@ export function PengaturanScreen({
                 {t('pengaturan.formatPreview')}
               </span>
               <span className="text-[14px] font-extrabold text-ink">
-                {formatPreview.money(1234567)}
+                {formatPreview.money(123456789)}
               </span>
             </div>
 
@@ -1038,7 +1474,11 @@ export function PengaturanScreen({
             <IosGuideCard standalone={device.standalone} />
           </>
         )}
+          </>
+        )}
 
+        {sectionTab === 'data' && (
+          <>
         <div ref={backupRef} id="backup-section">
           <SectionLabel>{t('pengaturan.backup')}</SectionLabel>
           <Card>
@@ -1144,6 +1584,8 @@ export function PengaturanScreen({
             />
           </div>
         </Card>
+          </>
+        )}
       </div>
 
       {toast && (
@@ -1170,6 +1612,15 @@ export function PengaturanScreen({
           method={methodSheet.method}
           onClose={() => setMethodSheet(null)}
           onSaved={handleMethodSaved}
+        />
+      )}
+
+      {unitSheet && (
+        <UnitSheet
+          key={unitSheet.unit?.id ?? 'new'}
+          unit={unitSheet.unit}
+          onClose={() => setUnitSheet(null)}
+          onSaved={handleUnitSaved}
         />
       )}
 
@@ -1227,8 +1678,57 @@ export function PengaturanScreen({
         </div>
       )}
 
-      {restoreCandidate && (
+      {unitDeleteTarget && (
         <div
+          role="presentation"
+          onClick={() => {
+            if (!deletingUnit) setUnitDeleteTarget(null)
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,13,8,.45)] px-6"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t('pengaturan.deleteUnitTitle', { name: unitDeleteTarget.name })}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-[320px] rounded-[18px] border-[1.5px] border-ink bg-bg p-4 shadow-card"
+          >
+            <h4 className="font-display text-[16px] font-extrabold">
+              {t('pengaturan.deleteUnitTitle', { name: unitDeleteTarget.name })}
+            </h4>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+              {t('pengaturan.deleteUnitText')}
+            </p>
+            {unitDeleteError && (
+              <p
+                role="alert"
+                className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+              >
+                {unitDeleteError}
+              </p>
+            )}
+            <div className="mt-3.5 flex gap-2.5">
+              <Button
+                variant="ghost"
+                onClick={() => setUnitDeleteTarget(null)}
+                disabled={deletingUnit}
+              >
+                {t('common.cancel')}
+              </Button>
+              <button
+                type="button"
+                onClick={confirmDeleteUnit}
+                disabled={deletingUnit}
+                className="h-[46px] w-full rounded-[16px] border-[1.5px] border-ink bg-danger px-4 text-[13px] font-bold text-on-primary shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none disabled:opacity-45"
+              >
+                {deletingUnit ? t('pengaturan.saving') : t('pengaturan.deleteConfirmYes')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {restoreCandidate && (        <div
           role="presentation"
           onClick={() => {
             if (!restoring) setRestoreCandidate(null)

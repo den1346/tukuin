@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Button, Chip, IconButton } from '../components/ui'
 import { dbQuery } from '../db/client'
-import { useI18n } from '../i18n/context'
+import { loadPrinterSettings, savePrinterDevice, type PrinterSettings } from '../db/settings'
+import { useI18n, type TranslationKey } from '../i18n/context'
+import { printWithSavedOrChooser, PrinterError } from '../lib/bluetooth-printer'
+import { buildReceiptEscPos } from '../lib/escpos'
 import {
   buildReceiptText,
   discountLabel,
@@ -10,6 +13,12 @@ import {
   orderLabelText,
   type ReceiptData,
 } from '../lib/receipt'
+import {
+  centsToMoneyInput,
+  formatMoneyInputValue,
+  parseMoneyInput,
+  sanitizeMoneyInput,
+} from '../lib/money'
 
 export type PaymentMethod = { id: number | null; name: string; is_cash: number }
 export type PayOutcome = { ok: true } | { ok: false; message: string }
@@ -25,10 +34,20 @@ const SHEET_FOOTER =
 const GHOST_LINK =
   'inline-flex h-[46px] w-full items-center justify-center gap-2 rounded-[16px] border-[1.5px] border-ink bg-surface px-3 text-[13px] font-bold whitespace-nowrap text-ink shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none'
 
+function printErrorKey(error: unknown): TranslationKey {
+  const code = error instanceof PrinterError ? error.code : null
+  if (code === 'unsupported') return 'printer.unsupported'
+  if (code === 'cancelled') return 'printer.cancelled'
+  if (code === 'not_compatible') return 'printer.sppOnly'
+  if (code === 'connect_failed') return 'printer.connectFailed'
+  if (code === 'write_failed') return 'printer.writeFailed'
+  return 'printer.genericError'
+}
+
 function cashSuggestions(total: number) {
   if (total <= 0) return []
   const out: number[] = []
-  for (const step of [5000, 10000, 50000, 100000]) {
+  for (const step of [500000, 1000000, 5000000, 10000000]) {
     const value = Math.ceil((total + 1) / step) * step
     if (value > total && !out.includes(value)) out.push(value)
   }
@@ -88,14 +107,14 @@ export function PaymentSheet({
     options.find((item) => item.is_cash === 1) ??
     options[0]
   const isCash = selected.is_cash === 1
-  const paid = isCash ? Number(paidInput || 0) : total
+  const paid = isCash ? parseMoneyInput(paidInput) : total
   const shortfall = isCash ? Math.max(0, total - paid) : 0
   const change = isCash ? Math.max(0, paid - total) : 0
   const ready = methods !== null && !saving && shortfall === 0
   const suggestions = isCash ? cashSuggestions(total) : []
 
   const choosePaid = (value: number) => {
-    setPaidInput(String(value))
+    setPaidInput(centsToMoneyInput(value))
     setError(null)
   }
 
@@ -186,13 +205,12 @@ export function PaymentSheet({
                     )}
                     <input
                       id="pay-cash-input"
-                      value={paidInput ? format.count(Number(paidInput)) : ''}
+                      value={formatMoneyInputValue(paidInput, format.locale)}
                       onChange={(event) => {
-                        const digits = event.target.value.replace(/\D/g, '').slice(0, 12)
-                        setPaidInput(digits)
+                        setPaidInput(sanitizeMoneyInput(event.target.value, format.locale, 12))
                         setError(null)
                       }}
-                      inputMode="numeric"
+                      inputMode="decimal"
                       placeholder="0"
                       aria-label={t('kasir.payCashLabel')}
                       className="num min-w-0 flex-1 bg-transparent text-right text-[16px] font-bold text-ink outline-none placeholder:text-muted/70"
@@ -290,6 +308,30 @@ export function ReceiptSheet({
 }) {
   const { format, locale, t } = useI18n()
   const [copyNote, setCopyNote] = useState<'ok' | 'fail' | null>(null)
+  const [printer, setPrinter] = useState<PrinterSettings>({
+    paperWidth: 58,
+    deviceId: null,
+    deviceName: null,
+  })
+  const [printing, setPrinting] = useState(false)
+  const [printNote, setPrintNote] = useState<{ kind: 'ok' | 'fail'; key: TranslationKey } | null>(
+    null,
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    loadPrinterSettings().then(
+      (settings) => {
+        if (!cancelled) setPrinter(settings)
+      },
+      () => {
+        // keep defaults; the printer chooser can still be used
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -304,6 +346,43 @@ export function ReceiptSheet({
     const timer = setTimeout(() => setCopyNote(null), 2200)
     return () => clearTimeout(timer)
   }, [copyNote])
+
+  useEffect(() => {
+    if (!printNote) return
+    const timer = setTimeout(() => setPrintNote(null), 2600)
+    return () => clearTimeout(timer)
+  }, [printNote])
+
+  const handlePrint = async () => {
+    if (printing) return
+    setPrinting(true)
+    setPrintNote(null)
+    try {
+      const bytes = buildReceiptEscPos(receipt, {
+        width: printer.paperWidth,
+        locale,
+        format,
+        t,
+      })
+      const info = await printWithSavedOrChooser(bytes, {
+        deviceId: printer.deviceId,
+        deviceName: printer.deviceName,
+      })
+      if (info.id !== printer.deviceId || info.name !== printer.deviceName) {
+        try {
+          await savePrinterDevice({ id: info.id, name: info.name })
+          setPrinter((prev) => ({ ...prev, deviceId: info.id, deviceName: info.name }))
+        } catch {
+          // printing succeeded; saving the chosen printer is best-effort
+        }
+      }
+      setPrintNote({ kind: 'ok', key: 'kasir.printSent' })
+    } catch (error) {
+      setPrintNote({ kind: 'fail', key: printErrorKey(error) })
+    } finally {
+      setPrinting(false)
+    }
+  }
 
   const text = buildReceiptText(receipt, locale, format, t)
   const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`
@@ -437,6 +516,16 @@ export function ReceiptSheet({
         </div>
 
         <div className={`${SHEET_FOOTER} space-y-2`}>
+          {printNote && (
+            <p
+              role="status"
+              className={`text-center text-[11.5px] font-semibold ${
+                printNote.kind === 'ok' ? 'text-primary' : 'text-danger'
+              }`}
+            >
+              {t(printNote.key)}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <a href={waUrl} target="_blank" rel="noopener noreferrer" className={GHOST_LINK}>
               <Icon name="share" className="size-[17px]" />
@@ -450,6 +539,16 @@ export function ReceiptSheet({
               {t('kasir.copyReceipt')}
             </Button>
           </div>
+          <Button
+            variant="ghost"
+            icon="printer"
+            disabled={printing}
+            onClick={() => {
+              void handlePrint()
+            }}
+          >
+            {printing ? t('kasir.printing') : t('kasir.printReceipt')}
+          </Button>
           <Button icon="check" onClick={onClose}>
             {t('kasir.receiptDone')}
           </Button>

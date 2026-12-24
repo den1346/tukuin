@@ -98,6 +98,7 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
   }
 
   const partsByCombo = new Map<number, ComboPart[]>()
+  const existingComponents = new Set<number>()
   const comboIds = productRows.filter((row) => row.type === 'combo').map((row) => row.id)
   if (comboIds.length > 0) {
     const partRows = await dbQuery<{ combo_id: number; component_id: number; portion: number }>(
@@ -113,6 +114,7 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
         componentIds,
       )
       for (const row of componentRows) {
+        existingComponents.add(row.id)
         stockById.set(row.id, row.stock)
         nameById.set(row.id, row.name)
       }
@@ -121,10 +123,18 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
       const parts = partsByCombo.get(row.combo_id) ?? []
       parts.push({
         componentId: row.component_id,
+        name: nameById.get(row.component_id) ?? '',
         portion: row.portion,
         stock: stockById.get(row.component_id) ?? null,
       })
       partsByCombo.set(row.combo_id, parts)
+    }
+  }
+  for (const id of ids) {
+    if (productById.get(id)!.type !== 'combo') continue
+    const parts = partsByCombo.get(id) ?? []
+    if (parts.length === 0 || parts.some((part) => !existingComponents.has(part.componentId))) {
+      return { ok: false, code: 'invalid_item', detail: productById.get(id)?.name ?? '' }
     }
   }
 
@@ -162,6 +172,9 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
     : 0
   const total = subtotal - discountAmount
   const paid = Math.max(0, Math.floor(input.paid))
+  if (!Number.isSafeInteger(subtotal) || !Number.isSafeInteger(total)) {
+    return { ok: false, code: 'invalid_item', detail: '' }
+  }
   if (paid < total) return { ok: false, code: 'invalid_payment', detail: '' }
   const change = paid - total
 

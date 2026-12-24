@@ -2,6 +2,7 @@ import type { ProductType } from './product'
 
 export type ComboPart = {
   componentId: number
+  name?: string
   portion: number
   stock: number | null
 }
@@ -78,6 +79,11 @@ export function cartMaxQty(
     if (allowed < max) max = allowed
   }
   return max
+}
+
+export function negativeComboParts(product: StockProduct): ComboPart[] {
+  if (product.type !== 'combo') return []
+  return (product.parts ?? []).filter((part) => part.stock !== null && part.stock < 0)
 }
 
 // Base-unit amounts to subtract from each tracked product when `lines` are sold:

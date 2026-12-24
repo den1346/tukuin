@@ -15,15 +15,16 @@
 - **Kasir cepat** — grid produk + pencarian + filter kategori, keranjang, diskon nominal atau persen, tipe pesanan (di tempat / bungkus) plus catatan meja atau nama.
 - **Daftar produk** — pencarian nama, barcode, atau kategori; tampil 20 produk per halaman dengan tombol **Muat lebih banyak** agar tetap ringan saat produk banyak.
 - **Tipe produk** — **Standar** (stok terbatas atau tak terbatas, cocok juga untuk jasa/pulsa) dan **Combo** (paket produk komponen yang tidak tampil di kasir; stok komponen dipotong sesuai porsi).
-- **Satuan & konversi kemasan** — tiap produk punya satuan dasar (g, ml, pcs) dan kemasan opsional (mis. 1 kg = 1000 g); kasir bisa jual per satuan dasar atau per kemasan, stok tampil pintar (1000 g → “1 kg”), input stok bisa dalam satuan dasar atau kemasan, dan porsi komponen combo dihitung bebas dalam satuan dasar (mis. 18 g).
+- **Satuan & konversi kemasan** — kelola satuan sendiri di Pengaturan → Toko → Satuan (bawaan `pcs`, `g`, `ml`; satuan kustom bisa ditambah, diganti nama, atau dihapus selama belum dipakai produk). Tiap produk punya satuan dasar dan kemasan opsional (mis. 1 kg = 1000 g); kasir bisa jual per satuan dasar atau per kemasan, stok tampil pintar (1000 g → “1 kg”), input stok bisa dalam satuan dasar atau kemasan, dan porsi komponen combo dihitung bebas dalam satuan dasar (mis. 18 g).
 - **Sesuaikan stok** — tombol cepat per produk untuk **Tambah**, **Kurangi**, atau **Set (opname)** dengan catatan opsional dan riwayat penyesuaian; stok berubah tanpa mengubah omzet atau laba.
 - **Scan barcode** — kamera HP lewat `BarcodeDetector`, dengan fallback `zxing-wasm` yang di-bundle lokal (tanpa CDN).
 - **Pembayaran** — Tunai dengan hitung kembalian + metode lain yang bisa ditambah di Pengaturan (QRIS, Transfer, dll; tanpa kembalian).
-- **Struk** — tampil di layar, bagikan lewat WhatsApp, atau salin teks.
+- **Struk** — tampil di layar, bagikan lewat WhatsApp, salin teks, atau cetak ke printer termal Bluetooth (ESC/POS) dari layar struk.
+- **Printer Bluetooth** — pilih lebar kertas 58 mm atau 80 mm, pilih printer BLE, dan kirim tes cetak dari Pengaturan → Toko → Printer. Tombol **Cetak struk** muncul di layar struk setelah pembayaran; status cetak tampil tanpa menutup struk. Tidak ada cetak otomatis atau cetak ulang dari riwayat. Membutuhkan Web Bluetooth (Chrome/Edge di Android); iPhone/iPad belum didukung. Lihat [panduan dan checklist uji fisik](#mencetak-struk-printer-bluetooth).
 - **Laporan harian** — omzet, laba kotor (dari harga modal), jumlah transaksi, item terjual, produk terlaris, breakdown metode bayar, riwayat transaksi, dan pembatalan (void) yang mengembalikan stok.
 - **Keamanan** — PIN 4–6 digit untuk mengunci aplikasi.
 - **Bahasa** — Indonesia (bawaan) dan English.
-- **Format angka & mata uang** — pilih format angka Indonesia (`1.234.567,89`) atau Internasional (`1,234,567.89`) dan atur prefix mata uang (mis. `Rp`, `RM`, `$`; kosongkan untuk tanpa simbol) untuk semua harga, jumlah, stok, laporan, dan struk; tersimpan di backup.
+- **Format angka & mata uang** — pilih format angka Indonesia (`1.234.567,89`) atau Internasional (`1,234,567.89`) dan atur prefix mata uang (mis. `Rp`, `RM`, `$`; kosongkan untuk tanpa simbol) untuk semua harga, jumlah, stok, laporan, dan struk; tersimpan di backup. Nilai uang mendukung 2 angka desimal (sen) secara presisi: nominal bulat tampil ringkas (`Rp 12.500`), nominal bersen tampil 2 desimal (`Rp 12.500,50`), dan input harga, modal, diskon nominal, serta uang tunai mengikuti format angka aktif. Backup lama otomatis dimigrasikan saat dipulihkan.
 - **Panduan iPhone/iPad** — langkah memasang Tukuin ke Layar Utama, peringatan risiko penyimpanan iOS, dan layar ramah kalau browser belum didukung.
 - **Backup & restore** — unduh file `.sqlite` berisi semua data, pulihkan kapan saja; pengingat backup otomatis setelah ada penjualan.
 - **Backup ke Google Drive (opsional)** — hubungkan akun Google agar backup mingguan otomatis tersimpan di folder “Tukuin Backup” di Drive (10 file terbaru), dan pulihkan data langsung dari Drive.
@@ -92,6 +93,37 @@ Client ID bukan rahasia (terlihat di kode web aplikasi); jangan pernah memakai c
 - **iPhone / iPad: Safari 16.4+** (atau browser iOS lain berbasis WebKit versi terbaru). Pasang Tukuin ke **Layar Utama** lewat tombol Bagikan → **Tambahkan ke Layar Utama**; panduannya muncul di dalam aplikasi. Data di tab browser terpisah dari aplikasi di Layar Utama — pindahkan data lewat backup/restore. iOS tidak menyediakan penyimpanan permanen, jadi data bisa terhapus kalau penyimpanan penuh atau aplikasi lama tidak dibuka: **unduh backup rutin** atau hubungkan Google Drive. Dukungan iOS belum diuji menyeluruh di semua versi/perangkat.
 - Tukuin mengecek kemampuan browser saat dibuka (OPFS, Web Locks, WebAssembly, koneksi aman). Kalau ada yang kurang, aplikasi menampilkan layar panduan yang ramah, bukan pesan error teknis. Browser lain dengan fitur tersebut mungkin bisa, tetapi belum diuji.
 
+### Mencetak struk (printer Bluetooth)
+
+Tukuin mencetak langsung dari browser lewat **Web Bluetooth (BLE)** ke printer termal **ESC/POS** — tanpa aplikasi tambahan. Fitur ini berbasis kode ESC/POS murni (lebar 32 kolom untuk kertas 58 mm dan 42 kolom untuk 80 mm, encoding CP437 dengan transliterasi karakter umum) dan dikirim per potongan kecil agar printer tidak kelebihan data.
+
+**Menyiapkan printer**
+1. Nyalakan printer termal dan pastikan kertas terpasang.
+2. Buka **Pengaturan → Toko → Printer**, pilih **58 mm** atau **80 mm**.
+3. Ketuk **Pilih printer**, pilih perangkat dari daftar Chrome, lalu ketuk **Tes cetak**. Nama printer yang dipilih disimpan dan dipakai otomatis pada struk berikutnya; kalau perangkat tidak ditemukan, Chrome akan menampilkan pemilih printer lagi.
+
+**Mencetak struk penjualan**
+1. Selesaikan pembayaran sampai layar struk muncul.
+2. Ketuk **Cetak struk**. Struk dikirim ke printer yang tersimpan dan status **Struk dikirim ke printer** tampil di layar struk tanpa menutup struk.
+3. Tombol **Salin**, **WhatsApp**, dan **Selesai** tetap tersedia. Tidak ada cetak otomatis dan tidak ada cetak ulang dari riwayat transaksi.
+
+**Batasan**
+- Hanya **Bluetooth Low Energy (BLE)**. Banyak printer termal murah hanya Bluetooth Classic (SPP) sehingga tidak muncul saat memilih printer; aplikasi akan menampilkan pesan yang menjelaskan hal ini.
+- Web Bluetooth tersedia di **Chrome/Edge di Android** (dan Chromium desktop); **iPhone/iPad belum mendukung Web Bluetooth**, jadi tombol cetak menampilkan pesan browser belum didukung.
+- Browser harus di HTTPS (atau `localhost`) dan printer dalam jangkauan saat mencetak.
+
+**Checklist uji fisik 58 mm dan 80 mm** (ulangi untuk tiap lebar kertas):
+- [ ] Pengaturan → Toko → Printer: pilih lebar yang sesuai, **Pilih printer** menemukan printer, nama printer tampil setelah dipilih.
+- [ ] **Tes cetak** keluar dengan judul toko, baris lebar kertas, dan potongan kertas bisa dibaca rapi.
+- [ ] Tidak ada baris struk yang terpotong atau terlipat ke kiri; nama produk panjang terbungkus rapi sesuai lebar kertas.
+- [ ] Struk penjualan berisi nama toko, alamat/WA, kode & tanggal, item, diskon (kalau ada), total tebal, metode bayar, dan kembalian (kalau tunai).
+- [ ] Karakter umum tampil benar: `Rp`, `×`, `—`, dan angka desimal (mis. `Rp 12.500,50`); simbol yang tidak didukung tampil sebagai `?` tanpa merusak baris lain.
+- [ ] Perintah potong kertas bekerja setelah struk selesai (ada feed kecil sebelum potong).
+- [ ] Pilih lagi di layar struk setelah menyalakan ulang printer: koneksi ke printer tersimpan berjalan tanpa memilih ulang; kalau gagal, pesan kesalahan ramah muncul dan struk tetap bisa disalin/dibagikan.
+- [ ] Matikan printer lalu ketuk **Cetak struk**: muncul pesan gagal terhubung, bukan layar macet; struk tetap di layar.
+- [ ] Coba printer SPP-only: muncul pesan ketidakcocokan BLE/ESC/POS, bukan error teknis.
+- [ ] Tidak ada cetak otomatis setelah pembayaran dan tidak ada tombol cetak di riwayat transaksi.
+
 ### Struktur proyek
 
 ```
@@ -125,15 +157,16 @@ Issue dan pull request dipersilakan. Sebelum mengirim PR, jalankan `npm run lint
 - Fast cashier screen with product grid, search, category filter, cart, amount/percent discount, order type (dine in / takeaway), and a table/name note.
 - Product list with search by name, barcode, or category; 20 products per page with a **Load more** button so large catalogs stay fast.
 - Product types: **Standard** (limited or unlimited stock, also fine for services/phone credit) and **Combo** (bundles of hidden component products; component stock is deducted by portion).
-- Units & packaging conversion: each product has a base unit (g, ml, pcs) and an optional package (e.g. 1 kg = 1000 g); sell by base unit or package at the till, smart stock display (1000 g → “1 kg”), stock input in base or package units, and free-form combo component portions in the component's base unit (e.g. 18 g).
+- Units & packaging conversion: manage your own units in Settings → Store → Units (built-in `pcs`, `g`, `ml`; custom units can be added, renamed, or deleted while unused by products). Each product has a base unit and an optional package (e.g. 1 kg = 1000 g); sell by base unit or package at the till, smart stock display (1000 g → “1 kg”), stock input in base or package units, and free-form combo component portions in the component's base unit (e.g. 18 g).
 - Stock adjustment: a quick button per product to **Add**, **Reduce**, or **Set (opname)** with an optional note and adjustment history; stock changes without touching revenue or profit.
 - Barcode scanning via `BarcodeDetector` with a locally bundled `zxing-wasm` fallback.
 - Cash payments with change calculation plus custom non-cash methods (QRIS, transfer, …) configured in Settings.
-- Receipts on screen, share via WhatsApp, or copy as text.
+- Receipts on screen, share via WhatsApp, copy as text, or print to a Bluetooth thermal printer (ESC/POS) from the receipt screen.
+- Bluetooth printer: choose 58 mm or 80 mm paper width, pick a BLE printer, and send a test print from Settings → Store → Printer. A **Print receipt** button appears on the receipt screen after checkout; print status shows without closing the receipt. There is no auto-print or reprint from history. Requires Web Bluetooth (Chrome/Edge on Android); iPhone/iPad isn't supported yet. See the [setup guide and physical test checklist](#printing-receipts-bluetooth-printer).
 - Daily reports: revenue, gross profit, transaction count, items sold, best sellers, payment breakdown, transaction history, and void with stock restore.
 - 4–6 digit PIN app lock.
 - Indonesian (default) and English.
-- Number format & currency: choose Indonesian (`1.234.567,89`) or International (`1,234,567.89`) number formatting and set a currency prefix (e.g. `Rp`, `RM`, `$`; leave empty for no symbol) across prices, quantities, stock, reports, and receipts; stored in backups.
+- Number format & currency: choose Indonesian (`1.234.567,89`) or International (`1,234,567.89`) number formatting and set a currency prefix (e.g. `Rp`, `RM`, `$`; leave empty for no symbol) across prices, quantities, stock, reports, and receipts; stored in backups. Money supports 2 decimal places with integer-cent math: whole amounts display compactly (`Rp 12.500`), fractional amounts show 2 decimals (`Rp 12.500,50`), and price, cost, nominal discount, and cash inputs follow the active number format. Older backups migrate automatically when restored.
 - iPhone/iPad guide: steps to add Tukuin to the Home Screen, an iOS storage caveat, and a friendly screen when the browser isn't supported.
 - Backup & restore to a single `.sqlite` file, with backup reminders after sales.
 - Optional Google Drive backup: connect a Google account to keep weekly automatic backups in the “Tukuin Backup” folder on Drive (10 newest files) and restore straight from Drive.
@@ -185,6 +218,37 @@ Chrome or Edge on Android/desktop is the primary target (needs OPFS, Web Locks, 
 **iPhone / iPad: Safari 16.4+** (or another WebKit-based iOS browser) works with caveats: add Tukuin to your **Home Screen** via Share → **Add to Home Screen** (the app shows the steps); data in the browser tab is separate from the Home Screen app, so move data with backup/restore. iOS doesn't offer persistent storage, so data can be cleared when storage is full or the app hasn't been opened for a while — download backups regularly or connect Google Drive. iOS support hasn't been tested exhaustively across every version/device.
 
 When a required browser capability is missing, Tukuin shows a friendly guidance screen instead of a technical error.
+
+### Printing receipts (Bluetooth printer)
+
+Tukuin prints directly from the browser over **Web Bluetooth (BLE)** to **ESC/POS** thermal printers — no extra app. Output is generated by a pure ESC/POS builder (32 columns for 58 mm paper and 42 columns for 80 mm, CP437 encoding with transliteration for common characters) and sent in small chunks so the printer isn't overwhelmed.
+
+**Setting up the printer**
+1. Turn on the thermal printer and make sure paper is loaded.
+2. Open **Settings → Store → Printer** and choose **58 mm** or **80 mm**.
+3. Tap **Choose printer**, pick the device from the Chrome chooser, then tap **Test print**. The chosen printer is saved and used automatically for later receipts; if the device isn't found, Chrome shows the printer chooser again.
+
+**Printing a sales receipt**
+1. Complete payment until the receipt screen appears.
+2. Tap **Print receipt**. The receipt is sent to the saved printer and **Receipt sent to printer** appears on the receipt screen without closing it.
+3. **Copy**, **WhatsApp**, and **Done** remain available. There is no automatic printing and no reprint from transaction history.
+
+**Limitations**
+- **Bluetooth Low Energy (BLE) only.** Many inexpensive thermal printers are Bluetooth Classic (SPP) only and won't appear in the chooser; the app shows a message explaining this.
+- Web Bluetooth is available in **Chrome/Edge on Android** (and Chromium desktop); **iPhone/iPad doesn't support Web Bluetooth yet**, so the print button shows an unsupported-browser message.
+- The app must be served over HTTPS (or `localhost`) and the printer must be in range when printing.
+
+**Physical test checklist for 58 mm and 80 mm** (repeat for each paper width):
+- [ ] Settings → Store → Printer: choose the matching width, **Choose printer** finds the printer, and its name appears after selection.
+- [ ] **Test print** outputs the heading, paper width line, and cleanly cut paper.
+- [ ] No receipt line is clipped or wrapped incorrectly; long product names wrap neatly within the paper width.
+- [ ] A sales receipt contains store name, address/WA, code & date, items, discount (if any), bold total, payment method, and change (for cash).
+- [ ] Common characters print correctly: `Rp`, `×`, `—`, and decimal amounts (e.g. `Rp 12.500,50`); unsupported symbols appear as `?` without breaking other lines.
+- [ ] The cut command works at the end of the receipt (a small feed before cutting).
+- [ ] Print again from the receipt screen after power-cycling the printer: the saved printer reconnects without choosing again; if it fails, a friendly error appears and the receipt can still be copied/shared.
+- [ ] Turn the printer off and tap **Print receipt**: a connection-failure message appears instead of a frozen screen; the receipt stays on screen.
+- [ ] Try an SPP-only printer: a BLE/ESC/POS incompatibility message appears, not a technical error.
+- [ ] No automatic print after checkout and no print button in transaction history.
 
 ### License
 

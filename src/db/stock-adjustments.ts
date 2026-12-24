@@ -48,9 +48,10 @@ export async function adjustStock(input: AdjustStockInput): Promise<AdjustStockR
   if (input.mode === 'tambah') {
     if (qty < 1) return { ok: false, code: 'invalid_qty' }
     after = before + qty
+    if (after < 0) return { ok: false, code: 'invalid_qty' }
   } else if (input.mode === 'kurang') {
     if (qty < 1) return { ok: false, code: 'invalid_qty' }
-    if (qty > before) return { ok: false, code: 'insufficient', current: before }
+    if (before < 0 || qty > before) return { ok: false, code: 'insufficient', current: before }
     after = before - qty
   } else if (input.mode === 'set') {
     if (qty === before) return { ok: false, code: 'no_change', current: before }
