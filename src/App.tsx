@@ -7,6 +7,8 @@ import { initDb, type DbBootState } from './db/client'
 import type { DbInfo } from './db/protocol'
 import { loadSetupState, type SetupState, type StoreProfile } from './db/settings'
 import { useI18n } from './i18n/context'
+import { tryAutoDriveBackup } from './lib/gdrive'
+import { detectDevice } from './lib/platform'
 import { usePwaUpdate } from './lib/usePwaUpdate'
 import { KasirScreen } from './screens/KasirScreen'
 import { LaporanScreen } from './screens/LaporanScreen'
@@ -37,12 +39,14 @@ function App() {
   const [tab, setTab] = useState<TabId>('kasir')
   const [unlocked, setUnlocked] = useState(false)
   const [boot, setBoot] = useState<BootState>({ status: 'loading' })
+  const [device] = useState(() => detectDevice())
   const [tabBlocked, setTabBlocked] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [focusBackup, setFocusBackup] = useState(false)
 
   useEffect(() => {
+    if (!device.supported) return
     let cancelled = false
     let release: (() => void) | null = null
 
@@ -107,7 +111,37 @@ function App() {
       cancelled = true
       release?.()
     }
-  }, [attempt])
+  }, [attempt, device.supported])
+
+  const autoBackupReady = boot.status === 'ready' && (!boot.setup.hasPin || unlocked)
+
+  useEffect(() => {
+    if (!autoBackupReady) return
+    void tryAutoDriveBackup()
+  }, [autoBackupReady])
+
+  if (!device.supported) {
+    return (
+      <AppFrame>
+        <div className="grid flex-1 place-items-center px-4">
+          <Card className="w-full p-5 text-center">
+            <span className="mx-auto grid size-12 place-items-center rounded-[14px] border-[1.5px] border-ink bg-primary-soft text-danger">
+              <Icon name="globe" className="size-6" />
+            </span>
+            <h1 className="mt-3 font-display text-base font-extrabold">{t('unsupported.title')}</h1>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              {device.missing.includes('https') ? t('unsupported.https') : t('unsupported.text')}
+            </p>
+            <div className="mt-4">
+              <Button icon="refresh" onClick={() => window.location.reload()}>
+                {t('unsupported.reload')}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      </AppFrame>
+    )
+  }
 
   if (tabBlocked) {
     const retry = () => {

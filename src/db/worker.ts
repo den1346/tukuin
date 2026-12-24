@@ -51,17 +51,26 @@ let openPromise: Promise<Session> | null = null
 
 function runMigrations(db: Database): number {
   const current = Number(db.selectValue('PRAGMA user_version')) || 0
-  for (const migration of MIGRATIONS) {
-    if (migration.version <= current) continue
-    db.exec('BEGIN')
-    try {
-      db.exec(migration.sql)
-      db.exec(`PRAGMA user_version = ${migration.version}`)
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
+  const pending = MIGRATIONS.filter((migration) => migration.version > current)
+  if (pending.length === 0) return current
+  // Table rebuilds (DROP/RENAME) must not trigger ON DELETE actions on rows
+  // referenced by other tables. PRAGMA foreign_keys is a no-op inside a
+  // transaction, so it is toggled around the whole batch.
+  db.exec('PRAGMA foreign_keys = OFF')
+  try {
+    for (const migration of pending) {
+      db.exec('BEGIN')
+      try {
+        db.exec(migration.sql)
+        db.exec(`PRAGMA user_version = ${migration.version}`)
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
     }
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON')
   }
   return Number(db.selectValue('PRAGMA user_version')) || 0
 }

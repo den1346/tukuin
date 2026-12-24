@@ -14,21 +14,18 @@ export type StockProduct = {
 }
 
 // Availability shown on the till: stock for Standard, min(stock / portion) for Combo.
-// null means unlimited (Standard unlimited, Service, Digital, or a Combo whose parts are all unlimited).
+// null means unlimited (Standard unlimited, or a Combo whose parts are all unlimited).
 export function availableStock(product: StockProduct): number | null {
   if (product.type === 'standar') return product.stock
-  if (product.type === 'combo') {
-    const parts = product.parts ?? []
-    if (parts.length === 0) return 0
-    let min: number | null = null
-    for (const part of parts) {
-      if (part.stock === null) continue
-      const qty = Math.floor(part.stock / part.portion)
-      if (min === null || qty < min) min = qty
-    }
-    return min
+  const parts = product.parts ?? []
+  if (parts.length === 0) return 0
+  let min: number | null = null
+  for (const part of parts) {
+    if (part.stock === null) continue
+    const qty = Math.floor(part.stock / part.portion)
+    if (min === null || qty < min) min = qty
   }
-  return null
+  return min
 }
 
 function comboDemand(
@@ -54,7 +51,6 @@ export function cartMaxQty(
   cart: Record<number, number>,
   byId: Map<number, StockProduct>,
 ): number {
-  if (product.type === 'jasa' || product.type === 'digital') return Number.POSITIVE_INFINITY
   if (product.type === 'standar') {
     if (product.stock === null) return Number.POSITIVE_INFINITY
     return Math.max(0, product.stock - comboDemand(product.id, cart, byId))

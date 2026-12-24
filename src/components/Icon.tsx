@@ -91,6 +91,14 @@ const ICONS = {
   upload: <path d="M12 15V4M8 8l4-4 4 4M5 20h14" />,
   refresh: <path d="M20 11a8 8 0 0 0-14.6-4M4 5v4h4M4 13a8 8 0 0 0 14.6 4M20 19v-4h-4" />,
   store: <path d="M4 10 5.5 4h13L20 10M4 10v9h16v-9M4 10h16" />,
+  sliders: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
+  cloud: <path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 9.1 4.5 4.5 0 0 0 7 18Z" />,
   info: (
     <>
       <circle cx="12" cy="12" r="9" />

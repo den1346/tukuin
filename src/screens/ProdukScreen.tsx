@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { Icon } from '../components/Icon'
+import { StockAdjustSheet } from '../components/StockAdjustSheet'
 import { Button, EmptyState, IconButton, PageHeader, Segmented } from '../components/ui'
 import {
   deleteProduct,
@@ -24,8 +25,6 @@ const INPUT_CLASS =
 
 const TYPE_HINT_KEY: Record<ProductType, TranslationKey> = {
   standar: 'produk.typeHintStandar',
-  jasa: 'produk.typeHintJasa',
-  digital: 'produk.typeHintDigital',
   combo: 'produk.typeHintCombo',
 }
 
@@ -74,10 +73,12 @@ function ProductRow({
   product,
   locale,
   onOpen,
+  onAdjust,
 }: {
   product: AdminProduct
   locale: string
   onOpen: () => void
+  onAdjust: () => void
 }) {
   const { t } = useI18n()
 
@@ -96,15 +97,11 @@ function ProductRow({
         </span>
       )
     }
-  } else if (product.type === 'combo') {
+  } else {
     badge = (
       <span className="text-[10.5px] text-muted">
         {t('produk.comboCount', { count: product.combo_count })}
       </span>
-    )
-  } else {
-    badge = (
-      <span className="text-[10.5px] text-muted">{t(TYPE_LABEL_KEY[product.type])}</span>
     )
   }
 
@@ -115,12 +112,15 @@ function ProductRow({
     .filter(Boolean)
     .join(' · ')
 
+  const adjustable = product.type === 'standar' && product.stock !== null
+
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex w-full items-center gap-2.5 rounded-[16px] border-[1.5px] border-ink bg-surface px-2.5 py-2.5 text-left shadow-card transition-[transform,box-shadow] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
-    >
+    <div className="flex items-stretch gap-2">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[16px] border-[1.5px] border-ink bg-surface px-2.5 py-2.5 text-left shadow-card transition-[transform,box-shadow] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+      >
       <span
         className={`grid size-[42px] flex-none place-items-center rounded-[12px] border-[1.5px] border-ink font-display text-lg font-extrabold ${TYPE_TINT[product.type]}`}
       >
@@ -129,34 +129,59 @@ function ProductRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] leading-snug font-bold">{product.name}</span>
         <span className="block truncate text-[10.5px] text-muted">{meta}</span>
-        {product.used_combos && (
-          <span className="mt-1 inline-flex rounded-full border border-ink/25 bg-surface-2 px-1.5 py-px text-[9.5px] font-bold text-muted">
-            {t('produk.componentTag')}
+        {(product.used_combos || product.tampil_di_kasir === 0) && (
+          <span className="mt-1 flex flex-wrap items-center gap-1">
+            {product.used_combos && (
+              <span className="inline-flex rounded-full border border-ink/25 bg-surface-2 px-1.5 py-px text-[9.5px] font-bold text-muted">
+                {t('produk.componentTag')}
+              </span>
+            )}
+            {product.tampil_di_kasir === 0 && (
+              <span className="inline-flex rounded-full border border-ink bg-ink px-1.5 py-px text-[9.5px] font-bold text-on-primary">
+                {t('produk.hiddenTag')}
+              </span>
+            )}
           </span>
         )}
       </span>
-      <span className="flex-none text-right">
-        <span className="num block font-display text-[13px] font-extrabold">
-          {formatMoney(product.price, locale)}
+        <span className="flex-none text-right">
+          <span className="num block font-display text-[13px] font-extrabold">
+            {formatMoney(product.price, locale)}
+          </span>
+          {badge}
         </span>
-        {badge}
-      </span>
-    </button>
+      </button>
+      {adjustable && (
+        <button
+          type="button"
+          aria-label={t('produk.adjustStock')}
+          title={t('produk.adjustStock')}
+          onClick={onAdjust}
+          className="grid w-[46px] flex-none place-items-center rounded-[16px] border-[1.5px] border-ink bg-surface text-ink shadow-card transition-[transform,box-shadow] active:translate-x-0.5 active:translate-y-0.5 active:shadow-none"
+        >
+          <Icon name="sliders" className="size-5" />
+        </button>
+      )}
+    </div>
   )
 }
 
 function ProductForm({
   product,
   products,
+  escapeBlocked,
   onClose,
   onSaved,
   onDeleted,
+  onAdjust,
 }: {
   product: AdminProduct | null
   products: AdminProduct[]
+  escapeBlocked: boolean
   onClose: () => void
   onSaved: () => void
   onDeleted: () => void
+  onAdjust: (product: AdminProduct) => void
 }) {
   const { locale, t } = useI18n()
   const [name, setName] = useState(product?.name ?? '')
@@ -169,6 +194,7 @@ function ProductForm({
   )
   const [stock, setStock] = useState(product && product.stock !== null ? String(product.stock) : '')
   const [barcode, setBarcode] = useState(product?.barcode ?? '')
+  const [hideAtKasir, setHideAtKasir] = useState(product ? product.tampil_di_kasir === 0 : false)
   const [components, setComponents] = useState<ComponentRow[]>([])
   const [comboLoading, setComboLoading] = useState(product?.type === 'combo')
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -181,6 +207,7 @@ function ProductForm({
   const pickerRef = useRef<HTMLDivElement>(null)
 
   const isComponent = Boolean(product?.used_combos)
+  const existingStock = product && product.stock !== null ? product.stock : null
 
   useEffect(() => {
     if (!pickerOpen) return
@@ -209,13 +236,13 @@ function ProductForm({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || scanOpen) return
+      if (event.key !== 'Escape' || scanOpen || escapeBlocked) return
       if (confirmOpen) setConfirmOpen(false)
       else onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [scanOpen, confirmOpen, onClose])
+  }, [scanOpen, confirmOpen, escapeBlocked, onClose])
 
   const productById = useMemo(() => new Map(products.map((item) => [item.id, item])), [products])
 
@@ -283,7 +310,12 @@ function ProductForm({
     const trimmedName = name.trim()
     if (!trimmedName) next.name = t('produk.nameRequired')
     if (price.trim() === '') next.price = t('produk.priceRequired')
-    if (type === 'standar' && stockMode === 'limited' && stock.trim() === '') {
+    if (
+      type === 'standar' &&
+      stockMode === 'limited' &&
+      existingStock === null &&
+      stock.trim() === ''
+    ) {
       next.stock = t('produk.stockRequired')
     }
     if (type === 'combo' && components.length === 0) next.combo = t('produk.comboRequired')
@@ -299,8 +331,16 @@ function ProductForm({
         categoryName: categoryName.trim(),
         price: Number(price || 0),
         cost: Number(cost || 0),
-        stock: type === 'standar' ? (stockMode === 'unlimited' ? null : Number(stock || 0)) : null,
+        stock:
+          type === 'standar'
+            ? stockMode === 'unlimited'
+              ? null
+              : existingStock !== null
+                ? existingStock
+                : Number(stock || 0)
+            : null,
         barcode: barcode.trim() || null,
+        tampilDiKasir: !hideAtKasir,
         components: type === 'combo' ? components : [],
       })
       if (result.ok) {
@@ -471,7 +511,15 @@ function ProductForm({
               </div>
 
               {type === 'standar' && (
-                <Field label={t('produk.stock')} error={errors.stock}>
+                <Field
+                  label={t('produk.stock')}
+                  error={errors.stock}
+                  hint={
+                    existingStock !== null && stockMode === 'limited'
+                      ? t('produk.stockAdjustHint')
+                      : undefined
+                  }
+                >
                   <Segmented
                     value={stockMode}
                     onChange={(mode) => {
@@ -484,19 +532,41 @@ function ProductForm({
                       { value: 'unlimited', label: t('produk.stockUnlimited') },
                     ]}
                   />
-                  {stockMode === 'limited' && (
-                    <input
-                      inputMode="numeric"
-                      value={stock}
-                      onChange={(event) => {
-                        setStock(digitsOnly(event.target.value, 7))
-                        clearError('stock')
-                      }}
-                      className={`${INPUT_CLASS} mt-2`}
-                      placeholder="0"
-                      aria-label={t('produk.stockCount')}
-                    />
-                  )}
+                  {stockMode === 'limited' &&
+                    (existingStock !== null ? (
+                      <div className="mt-2 flex items-center gap-2 rounded-[12px] border-[1.5px] border-ink bg-surface py-2 pr-2 pl-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[10.5px] font-semibold text-muted">
+                            {t('produk.stockCurrent')}
+                          </span>
+                          <span className="num block font-display text-[17px] leading-tight font-extrabold text-ink">
+                            {existingStock}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (product) onAdjust(product)
+                          }}
+                          className="inline-flex h-9 flex-none items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-primary px-3 text-[11.5px] font-bold text-on-primary shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none"
+                        >
+                          <Icon name="sliders" className="size-[15px]" />
+                          {t('produk.adjustStock')}
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        inputMode="numeric"
+                        value={stock}
+                        onChange={(event) => {
+                          setStock(digitsOnly(event.target.value, 7))
+                          clearError('stock')
+                        }}
+                        className={`${INPUT_CLASS} mt-2`}
+                        placeholder="0"
+                        aria-label={t('produk.stockCount')}
+                      />
+                    ))}
                 </Field>
               )}
 
@@ -681,6 +751,34 @@ function ProductForm({
                 </div>
               )}
 
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hideAtKasir}
+                onClick={() => setHideAtKasir((value) => !value)}
+                className="flex w-full items-center gap-3 rounded-[12px] border-[1.5px] border-ink bg-surface px-3 py-2.5 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[12.5px] font-bold text-ink">
+                    {t('produk.hideAtKasir')}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+                    {t('produk.hideAtKasirHint')}
+                  </span>
+                </span>
+                <span
+                  className={`relative h-6 w-11 flex-none rounded-full border-[1.5px] border-ink transition-colors ${
+                    hideAtKasir ? 'bg-primary' : 'bg-surface-2'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1/2 size-4 -translate-y-1/2 rounded-full border-[1.5px] border-ink bg-surface transition-all ${
+                      hideAtKasir ? 'left-[23px]' : 'left-[3px]'
+                    }`}
+                  />
+                </span>
+              </button>
+
               {errors.form && (
                 <p
                   role="alert"
@@ -781,6 +879,7 @@ export function ProdukScreen() {
   const [reload, setReload] = useState(0)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [editing, setEditing] = useState<AdminProduct | null>(null)
+  const [adjusting, setAdjusting] = useState<AdminProduct | null>(null)
   const [toast, setToast] = useState<{ text: string } | null>(null)
 
   useEffect(() => {
@@ -828,6 +927,13 @@ export function ProdukScreen() {
     setToast({ text: t('produk.deleted') })
   }
 
+  const handleStockAdjusted = (id: number, stock: number) => {
+    const patch = (item: AdminProduct) => (item.id === id ? { ...item, stock } : item)
+    setProducts((prev) => (prev ? prev.map(patch) : prev))
+    setEditing((prev) => (prev ? patch(prev) : prev))
+    setAdjusting((prev) => (prev ? patch(prev) : prev))
+  }
+
   return (
     <section className="absolute inset-0 flex flex-col">
       <div className="flex-1 overflow-y-auto px-4 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -854,6 +960,7 @@ export function ProdukScreen() {
                   product={product}
                   locale={locale}
                   onOpen={() => openEdit(product)}
+                  onAdjust={() => setAdjusting(product)}
                 />
               </li>
             ))}
@@ -876,9 +983,20 @@ export function ProdukScreen() {
           key={editing?.id ?? 'new'}
           product={editing}
           products={list}
+          escapeBlocked={adjusting !== null}
           onClose={() => setSheetOpen(false)}
           onSaved={handleSaved}
           onDeleted={handleDeleted}
+          onAdjust={(product) => setAdjusting(product)}
+        />
+      )}
+
+      {adjusting && (
+        <StockAdjustSheet
+          key={adjusting.id}
+          product={{ id: adjusting.id, name: adjusting.name, stock: adjusting.stock ?? 0 }}
+          onClose={() => setAdjusting(null)}
+          onAdjusted={handleStockAdjusted}
         />
       )}
     </section>

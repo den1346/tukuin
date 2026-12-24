@@ -4,13 +4,14 @@ import { Icon } from '../components/Icon'
 import { Button, Chip, EmptyState, IconButton, Segmented } from '../components/ui'
 import { loadBackupStatus } from '../db/backup'
 import { dbQuery } from '../db/client'
-import { createSale, type OrderLabelType } from '../db/sales'
+import { createSale, type OrderType } from '../db/sales'
 import type { StoreProfile } from '../db/settings'
 import { useI18n } from '../i18n/context'
 import { computeDiscount, type DiscountType } from '../lib/cart'
 import { formatMoney } from '../lib/format'
-import { TYPE_LABEL_KEY, TYPE_TINT, initialOf, type ProductType } from '../lib/product'
-import type { ReceiptData } from '../lib/receipt'
+import { DRIVE_EVENT } from '../lib/gdrive'
+import { TYPE_TINT, initialOf, type ProductType } from '../lib/product'
+import { orderLabelText, type ReceiptData } from '../lib/receipt'
 import { availableStock, cartMaxQty, type ComboPart, type StockProduct } from '../lib/stock'
 import { PaymentSheet, ReceiptSheet, type PaymentMethod, type PayOutcome } from './KasirCheckout'
 
@@ -58,22 +59,14 @@ function ProductCard({
   const out = stock !== null && stock <= 0
 
   let badge: ReactNode
-  if (product.type === 'standar' || product.type === 'combo') {
-    if (stock === null) {
-      badge = <span className="text-[10.5px] text-muted">{t('kasir.stockUnlimited')}</span>
-    } else if (stock <= 0) {
-      badge = <span className="text-[10.5px] font-bold text-danger">{t('kasir.stockOut')}</span>
-    } else {
-      badge = (
-        <span className={`text-[10.5px] ${stock <= 5 ? 'font-bold text-danger' : 'text-muted'}`}>
-          {t('kasir.stock', { count: stock })}
-        </span>
-      )
-    }
+  if (stock === null) {
+    badge = <span className="text-[10.5px] text-muted">{t('kasir.stockUnlimited')}</span>
+  } else if (stock <= 0) {
+    badge = <span className="text-[10.5px] font-bold text-danger">{t('kasir.stockOut')}</span>
   } else {
     badge = (
-      <span className="text-[10.5px] text-muted">
-        {t(TYPE_LABEL_KEY[product.type])}
+      <span className={`text-[10.5px] ${stock <= 5 ? 'font-bold text-danger' : 'text-muted'}`}>
+        {t('kasir.stock', { count: stock })}
       </span>
     )
   }
@@ -116,8 +109,8 @@ function CartSheet({
   discountInput,
   discountAmount,
   total,
-  orderLabelType,
-  orderCustom,
+  orderType,
+  orderNote,
   maxQty,
   onClose,
   onClear,
@@ -125,8 +118,8 @@ function CartSheet({
   onDec,
   onDiscountType,
   onDiscountInput,
-  onOrderLabelType,
-  onOrderCustom,
+  onOrderType,
+  onOrderNote,
   onCheckout,
 }: {
   items: CartItem[]
@@ -136,8 +129,8 @@ function CartSheet({
   discountInput: string
   discountAmount: number
   total: number
-  orderLabelType: OrderLabelType | null
-  orderCustom: string
+  orderType: OrderType | null
+  orderNote: string
   maxQty: (product: KasirProduct) => number
   onClose: () => void
   onClear: () => void
@@ -145,8 +138,8 @@ function CartSheet({
   onDec: (product: KasirProduct) => void
   onDiscountType: (type: DiscountType) => void
   onDiscountInput: (raw: string) => void
-  onOrderLabelType: (type: OrderLabelType) => void
-  onOrderCustom: (value: string) => void
+  onOrderType: (type: OrderType | null) => void
+  onOrderNote: (value: string) => void
   onCheckout: () => void
 }) {
   const { locale, t } = useI18n()
@@ -160,14 +153,7 @@ function CartSheet({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const orderSummary =
-    orderLabelType === 'dinein'
-      ? t('kasir.orderDinein')
-      : orderLabelType === 'takeaway'
-        ? t('kasir.orderTakeaway')
-        : orderLabelType === 'custom'
-          ? orderCustom.trim() || t('kasir.orderCustom')
-          : t('kasir.orderNone')
+  const orderSummary = orderLabelText(orderType, orderNote, t) ?? t('kasir.orderNone')
 
   const discountLabel =
     discountType === 'persen'
@@ -225,32 +211,39 @@ function CartSheet({
 
           {orderOpen && (
             <div className="mt-2">
-              <div className="flex flex-wrap gap-1.5">
+              <span className="block text-[11.5px] font-bold text-ink">
+                {t('kasir.orderType')}
+              </span>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {(
                   [
                     ['dinein', 'kasir.orderDinein'],
                     ['takeaway', 'kasir.orderTakeaway'],
-                    ['custom', 'kasir.orderCustom'],
                   ] as const
                 ).map(([value, key]) => (
                   <Chip
                     key={value}
-                    active={orderLabelType === value}
-                    onClick={() => onOrderLabelType(value)}
+                    active={orderType === value}
+                    onClick={() => onOrderType(orderType === value ? null : value)}
                   >
                     {t(key)}
                   </Chip>
                 ))}
               </div>
-              {orderLabelType === 'custom' && (
-                <input
-                  value={orderCustom}
-                  onChange={(event) => onOrderCustom(event.target.value)}
-                  className={`${SHEET_INPUT} mt-2`}
-                  placeholder={t('kasir.orderCustomPh')}
-                  aria-label={t('kasir.orderCustom')}
-                />
-              )}
+              <label
+                htmlFor="order-note"
+                className="mt-2.5 block text-[11.5px] font-bold text-ink"
+              >
+                {t('kasir.orderNote')}
+              </label>
+              <input
+                id="order-note"
+                value={orderNote}
+                onChange={(event) => onOrderNote(event.target.value)}
+                className={`${SHEET_INPUT} mt-1`}
+                placeholder={t('kasir.orderNotePh')}
+                autoComplete="off"
+              />
             </div>
           )}
 
@@ -373,8 +366,8 @@ export function KasirScreen({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [discountType, setDiscountType] = useState<DiscountType>('nominal')
   const [discountInput, setDiscountInput] = useState('')
-  const [orderLabelType, setOrderLabelType] = useState<OrderLabelType | null>(null)
-  const [orderCustom, setOrderCustom] = useState('')
+  const [orderType, setOrderType] = useState<OrderType | null>(null)
+  const [orderNote, setOrderNote] = useState('')
   const [scanOpen, setScanOpen] = useState(false)
   const [toast, setToast] = useState<{ text: string } | null>(null)
   const [payOpen, setPayOpen] = useState(false)
@@ -387,6 +380,17 @@ export function KasirScreen({
     const timer = setTimeout(() => setToast(null), 2200)
     return () => clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    const reload = () => {
+      loadBackupStatus().then(
+        (status) => setBackupDue(status.due),
+        () => {},
+      )
+    }
+    window.addEventListener(DRIVE_EVENT, reload)
+    return () => window.removeEventListener(DRIVE_EVENT, reload)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -485,8 +489,8 @@ export function KasirScreen({
   const resetCartExtras = () => {
     setDiscountType('nominal')
     setDiscountInput('')
-    setOrderLabelType(null)
-    setOrderCustom('')
+    setOrderType(null)
+    setOrderNote('')
   }
 
   const clearCart = () => {
@@ -528,7 +532,7 @@ export function KasirScreen({
 
   const handlePay = async (method: PaymentMethod, paid: number): Promise<PayOutcome> => {
     const hasDiscount = discountAmount > 0
-    const customLabel = orderLabelType === 'custom' ? orderCustom.trim() || null : null
+    const note = orderNote.trim() || null
     const result = await createSale({
       items: items.map(({ product, qty }) => ({ productId: product.id, qty })),
       discountType: hasDiscount ? discountType : null,
@@ -536,8 +540,8 @@ export function KasirScreen({
       paymentMethodId: method.id,
       paymentMethodName: method.name,
       paid,
-      orderLabelType,
-      orderLabel: customLabel,
+      orderLabelType: orderType,
+      orderLabel: note,
     })
     if (!result.ok) {
       if (result.code === 'insufficient_stock') {
@@ -570,8 +574,8 @@ export function KasirScreen({
       isCash: method.is_cash === 1,
       paid,
       change: result.change,
-      orderLabelType,
-      orderLabel: customLabel,
+      orderLabelType: orderType,
+      orderLabel: note,
     })
     setPayOpen(false)
     setCart({})
@@ -746,8 +750,8 @@ export function KasirScreen({
           discountInput={discountInput}
           discountAmount={discountAmount}
           total={total}
-          orderLabelType={orderLabelType}
-          orderCustom={orderCustom}
+          orderType={orderType}
+          orderNote={orderNote}
           maxQty={maxQty}
           onClose={() => setSheetOpen(false)}
           onClear={clearCart}
@@ -755,8 +759,8 @@ export function KasirScreen({
           onDec={(product) => changeQty(product, -1)}
           onDiscountType={changeDiscountType}
           onDiscountInput={changeDiscountInput}
-          onOrderLabelType={setOrderLabelType}
-          onOrderCustom={setOrderCustom}
+          onOrderType={setOrderType}
+          onOrderNote={setOrderNote}
           onCheckout={() => {
             setSheetOpen(false)
             setPayOpen(true)

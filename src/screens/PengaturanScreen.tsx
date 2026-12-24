@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { DriveBackupCard } from '../components/DriveBackupCard'
 import { Icon } from '../components/Icon'
+import { IosGuideCard } from '../components/IosGuideCard'
 import { Button, Card, IconButton, PageHeader, Segmented } from '../components/ui'
 import {
   backupFileName,
@@ -24,6 +26,8 @@ import {
   type StoreProfile,
 } from '../db/settings'
 import { useI18n, type TranslationKey } from '../i18n/context'
+import { DRIVE_ENABLED, DRIVE_EVENT } from '../lib/gdrive'
+import { detectDevice } from '../lib/platform'
 import { formatDateTime } from '../lib/receipt'
 
 type PinMode = 'set' | 'change' | 'remove'
@@ -529,6 +533,7 @@ export function PengaturanScreen({
   onRestored: (info: DbInfo) => Promise<void>
 }) {
   const { lang, locale, setLang, t } = useI18n()
+  const device = detectDevice()
   const [methods, setMethods] = useState<PaymentMethodRow[] | null>(null)
   const [methodsReload, setMethodsReload] = useState(0)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -588,6 +593,12 @@ export function PengaturanScreen({
       cancelled = true
     }
   }, [backupReload])
+
+  useEffect(() => {
+    const reload = () => setBackupReload((value) => value + 1)
+    window.addEventListener(DRIVE_EVENT, reload)
+    return () => window.removeEventListener(DRIVE_EVENT, reload)
+  }, [])
 
   useEffect(() => {
     if (!focusBackup) return
@@ -893,6 +904,13 @@ export function PengaturanScreen({
           </div>
         </Card>
 
+        {device.ios && (
+          <>
+            <SectionLabel>{t('ios.section')}</SectionLabel>
+            <IosGuideCard standalone={device.standalone} />
+          </>
+        )}
+
         <div ref={backupRef} id="backup-section">
           <SectionLabel>{t('pengaturan.backup')}</SectionLabel>
           <Card>
@@ -951,6 +969,20 @@ export function PengaturanScreen({
             onChange={handleFilePicked}
           />
         </div>
+
+        {DRIVE_ENABLED && (
+          <>
+            <SectionLabel>{t('pengaturan.drive')}</SectionLabel>
+            <DriveBackupCard
+              disabled={restoring}
+              onToast={(message) => setToast(message)}
+              onRestoreCandidate={(candidate) => {
+                setRestoreError(null)
+                setRestoreCandidate(candidate)
+              }}
+            />
+          </>
+        )}
 
         <SectionLabel>{t('pengaturan.database')}</SectionLabel>
         <Card>

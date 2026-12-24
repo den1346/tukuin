@@ -4,7 +4,8 @@ import { computeDiscount, type DiscountType } from '../lib/cart'
 import type { ProductType } from '../lib/product'
 import { stockDeductions, type ComboPart, type StockProduct } from '../lib/stock'
 
-export type OrderLabelType = 'dinein' | 'takeaway' | 'custom'
+export type OrderType = 'dinein' | 'takeaway'
+export type OrderLabelType = OrderType | 'custom'
 
 export type SaleInput = {
   items: { productId: number; qty: number }[]
@@ -13,7 +14,7 @@ export type SaleInput = {
   paymentMethodId: number | null
   paymentMethodName: string
   paid: number
-  orderLabelType: OrderLabelType | null
+  orderLabelType: OrderType | null
   orderLabel: string | null
 }
 

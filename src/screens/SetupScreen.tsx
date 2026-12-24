@@ -1,8 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
+import { IosGuideCard } from '../components/IosGuideCard'
 import { Button, Card, Segmented } from '../components/ui'
 import { saveInitialSetup, type StoreProfile } from '../db/settings'
 import { useI18n, type TranslationKey } from '../i18n/context'
+import { detectDevice } from '../lib/platform'
 
 type FieldErrors = {
   name?: TranslationKey
@@ -51,6 +53,7 @@ export function SetupScreen({
   onComplete: (profile: StoreProfile, hasPin: boolean) => void
 }) {
   const { lang, setLang, t } = useI18n()
+  const device = detectDevice()
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
   const [wa, setWa] = useState('')
@@ -121,6 +124,12 @@ export function SetupScreen({
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-muted">{t('setup.subtitle')}</p>
           </div>
+
+          {device.ios && !device.standalone && (
+            <div className="mt-4">
+              <IosGuideCard standalone={false} />
+            </div>
+          )}
 
           <div className="mx-0.5 mt-5 mb-1.5 text-[10px] font-bold uppercase tracking-[.07em] text-muted">
             {t('setup.storeSection')}

@@ -12,15 +12,18 @@
 
 ### Fitur
 
-- **Kasir cepat** — grid produk + pencarian + filter kategori, keranjang, diskon nominal atau persen, label pesanan (di tempat / bungkus / meja–nama).
-- **Tipe produk** — **Standar** (stok terbatas atau tak terbatas), **Jasa**, **Digital**, **Combo** (paket produk komponen yang tidak tampil di kasir; stok komponen dipotong sesuai porsi).
+- **Kasir cepat** — grid produk + pencarian + filter kategori, keranjang, diskon nominal atau persen, tipe pesanan (di tempat / bungkus) plus catatan meja atau nama.
+- **Tipe produk** — **Standar** (stok terbatas atau tak terbatas, cocok juga untuk jasa/pulsa) dan **Combo** (paket produk komponen yang tidak tampil di kasir; stok komponen dipotong sesuai porsi).
+- **Sesuaikan stok** — tombol cepat per produk untuk **Tambah**, **Kurangi**, atau **Set (opname)** dengan catatan opsional dan riwayat penyesuaian; stok berubah tanpa mengubah omzet atau laba.
 - **Scan barcode** — kamera HP lewat `BarcodeDetector`, dengan fallback `zxing-wasm` yang di-bundle lokal (tanpa CDN).
 - **Pembayaran** — Tunai dengan hitung kembalian + metode lain yang bisa ditambah di Pengaturan (QRIS, Transfer, dll; tanpa kembalian).
 - **Struk** — tampil di layar, bagikan lewat WhatsApp, atau salin teks.
 - **Laporan harian** — omzet, laba kotor (dari harga modal), jumlah transaksi, item terjual, produk terlaris, breakdown metode bayar, riwayat transaksi, dan pembatalan (void) yang mengembalikan stok.
 - **Keamanan** — PIN 4–6 digit untuk mengunci aplikasi.
 - **Bahasa** — Indonesia (bawaan) dan English.
+- **Panduan iPhone/iPad** — langkah memasang Tukuin ke Layar Utama, peringatan risiko penyimpanan iOS, dan layar ramah kalau browser belum didukung.
 - **Backup & restore** — unduh file `.sqlite` berisi semua data, pulihkan kapan saja; pengingat backup otomatis setelah ada penjualan.
+- **Backup ke Google Drive (opsional)** — hubungkan akun Google agar backup mingguan otomatis tersimpan di folder “Tukuin Backup” di Drive (10 file terbaru), dan pulihkan data langsung dari Drive.
 - **Offline penuh** — SQLite (WASM + OPFS) di browser; service worker menyimpan semua aset termasuk WASM sehingga aplikasi tetap terbuka tanpa internet.
 
 ### Untuk siapa
@@ -59,9 +62,23 @@ Setiap push ke `main` otomatis build (`npm ci && npm run build`) lalu deploy `di
 
 Deploy manual: `npm run build` lalu `npx wrangler pages deploy dist --project-name tukuin-app --branch main`.
 
+### Mengaktifkan Google Drive (opsional)
+
+Bagian Google Drive di Pengaturan hanya tampil kalau build disetel dengan OAuth Client ID Google (fitur ini opsional; tanpa itu aplikasi tetap berjalan seperti biasa):
+
+1. Buat project di Google Cloud Console, lalu aktifkan **Google Drive API**.
+2. Isi **OAuth consent screen** (tipe External). Untuk pengujian, tambahkan akun Google kamu sebagai test user; untuk publik, publish aplikasinya. Scope yang dipakai hanya `drive.file` (tidak sensitif).
+3. Buat **OAuth client ID** tipe **Web application**, lalu isi **Authorized JavaScript origins** dengan `https://tukuin-app.pages.dev`, `http://localhost:5173`, dan `http://localhost:4173` (tambahkan domain sendiri kalau ada).
+4. Salin Client ID-nya:
+   - Lokal: buat file `.env.local` berisi `VITE_GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com`, lalu jalankan `npm run dev` atau `npm run build`.
+   - GitHub Actions: isi repo variable `GOOGLE_CLIENT_ID` dengan Client ID yang sama (workflow meneruskannya ke build).
+
+Client ID bukan rahasia (terlihat di kode web aplikasi); jangan pernah memakai client secret di aplikasi ini.
+
 ### Data & privasi
 
-- Tidak ada server, akun, atau telemetry. Semua data produk, transaksi, dan pengaturan disimpan di SQLite dalam **Origin Private File System (OPFS)** browser pada perangkat.
+- Tidak ada server, akun, atau telemetry. Semua data produk, transaksi, dan pengaturan disimpan di SQLite dalam **Origin Private File System (OPFS)** browser pada perangkat, dan aplikasi bisa dipakai tanpa akun apa pun.
+- **Google Drive sepenuhnya opsional.** Kalau kamu menghubungkannya di Pengaturan, Tukuin meminta izin Google `drive.file` (hanya file yang dibuat aplikasi ini) dan menyimpan file backup di folder “Tukuin Backup” milikmu. Koneksi bisa diputuskan kapan saja; file di Drive tidak ikut terhapus.
 - Aplikasi meminta **persistent storage** agar data tidak dihapus otomatis oleh browser, dan hanya mengizinkan **satu tab** terbuka untuk mencegah data bentrok.
 - Menghapus data situs / "Clear browsing data" di browser akan menghapus database. Karena itu, **unduh backup rutin** (Pengaturan → Backup data) dan simpan filenya di Google Drive, WhatsApp, atau komputer lain.
 - Pulihkan data lewat Pengaturan → **Pulihkan dari file** (file `.sqlite` hasil backup). File divalidasi dulu (integritas + versi skema) sebelum mengganti data.
@@ -69,8 +86,8 @@ Deploy manual: `npm run build` lalu `npx wrangler pages deploy dist --project-na
 ### Browser yang didukung
 
 - **Android / desktop: Chrome atau Edge terbaru** — target utama.
-- Perlu browser dengan OPFS + Web Locks + WebAssembly. Browser lain dengan fitur tersebut mungkin bisa, tetapi belum diuji.
-- iOS Safari belum jadi target utama (dukungan OPFS/persistensi berbeda antar versi).
+- **iPhone / iPad: Safari 16.4+** (atau browser iOS lain berbasis WebKit versi terbaru). Pasang Tukuin ke **Layar Utama** lewat tombol Bagikan → **Tambahkan ke Layar Utama**; panduannya muncul di dalam aplikasi. Data di tab browser terpisah dari aplikasi di Layar Utama — pindahkan data lewat backup/restore. iOS tidak menyediakan penyimpanan permanen, jadi data bisa terhapus kalau penyimpanan penuh atau aplikasi lama tidak dibuka: **unduh backup rutin** atau hubungkan Google Drive. Dukungan iOS belum diuji menyeluruh di semua versi/perangkat.
+- Tukuin mengecek kemampuan browser saat dibuka (OPFS, Web Locks, WebAssembly, koneksi aman). Kalau ada yang kurang, aplikasi menampilkan layar panduan yang ramah, bukan pesan error teknis. Browser lain dengan fitur tersebut mungkin bisa, tetapi belum diuji.
 
 ### Struktur proyek
 
@@ -102,15 +119,18 @@ Issue dan pull request dipersilakan. Sebelum mengirim PR, jalankan `npm run lint
 
 ### Features
 
-- Fast cashier screen with product grid, search, category filter, cart, amount/percent discount, and order label.
-- Product types: **Standard** (limited or unlimited stock), **Service**, **Digital**, and **Combo** (bundles of hidden component products; component stock is deducted by portion).
+- Fast cashier screen with product grid, search, category filter, cart, amount/percent discount, order type (dine in / takeaway), and a table/name note.
+- Product types: **Standard** (limited or unlimited stock, also fine for services/phone credit) and **Combo** (bundles of hidden component products; component stock is deducted by portion).
+- Stock adjustment: a quick button per product to **Add**, **Reduce**, or **Set (opname)** with an optional note and adjustment history; stock changes without touching revenue or profit.
 - Barcode scanning via `BarcodeDetector` with a locally bundled `zxing-wasm` fallback.
 - Cash payments with change calculation plus custom non-cash methods (QRIS, transfer, …) configured in Settings.
 - Receipts on screen, share via WhatsApp, or copy as text.
 - Daily reports: revenue, gross profit, transaction count, items sold, best sellers, payment breakdown, transaction history, and void with stock restore.
 - 4–6 digit PIN app lock.
 - Indonesian (default) and English.
+- iPhone/iPad guide: steps to add Tukuin to the Home Screen, an iOS storage caveat, and a friendly screen when the browser isn't supported.
 - Backup & restore to a single `.sqlite` file, with backup reminders after sales.
+- Optional Google Drive backup: connect a Google account to keep weekly automatic backups in the “Tukuin Backup” folder on Drive (10 newest files) and restore straight from Drive.
 - Fully offline: SQLite (WASM + OPFS) in the browser; the service worker precaches every asset, including WASM.
 
 ### Requirements & local development
@@ -135,13 +155,30 @@ Every push to `main` builds (`npm ci && npm run build`) and deploys `dist` with 
 
 Manual deploy: `npm run build` then `npx wrangler pages deploy dist --project-name tukuin-app --branch main`.
 
+### Enabling Google Drive (optional)
+
+The Google Drive card in Settings only appears when the build has a Google OAuth Client ID (the feature is optional; without it the app works as usual):
+
+1. Create a project in Google Cloud Console and enable the **Google Drive API**.
+2. Fill in the **OAuth consent screen** (External). Add your Google account as a test user while testing, or publish the app for public use. The only scope used is `drive.file` (non-sensitive).
+3. Create an **OAuth client ID** of type **Web application** and add Authorized JavaScript origins `https://tukuin-app.pages.dev`, `http://localhost:5173`, and `http://localhost:4173` (plus your own domain if any).
+4. Copy the Client ID:
+   - Local: create `.env.local` with `VITE_GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com`, then run `npm run dev` or `npm run build`.
+   - GitHub Actions: set the repo variable `GOOGLE_CLIENT_ID` to the same Client ID (the workflow passes it to the build).
+
+The Client ID is not a secret (it ships in the web app); never put a client secret in this app.
+
 ### Data & privacy
 
-All products, transactions, and settings live in SQLite inside the browser's Origin Private File System on your device. The app requests persistent storage and only allows one open tab. Clearing site data deletes the database — download regular backups from Settings → Backup and keep the file in Google Drive, WhatsApp, or another computer. Restoring validates the file (integrity + schema version) before replacing data.
+All products, transactions, and settings live in SQLite inside the browser's Origin Private File System on your device, and the app works without any account. **Google Drive is fully optional:** if you connect it in Settings, Tukuin requests the `drive.file` scope (only files created by this app) and stores backup files in your own “Tukuin Backup” folder. You can disconnect at any time; files on Drive are not deleted. The app requests persistent storage and only allows one open tab. Clearing site data deletes the database — download regular backups from Settings → Backup and keep the file in Google Drive, WhatsApp, or another computer. Restoring validates the file (integrity + schema version) before replacing data.
 
 ### Supported browsers
 
-Chrome or Edge on Android/desktop is the primary target (needs OPFS, Web Locks, WebAssembly). iOS Safari is not a primary target.
+Chrome or Edge on Android/desktop is the primary target (needs OPFS, Web Locks, WebAssembly, and a secure context).
+
+**iPhone / iPad: Safari 16.4+** (or another WebKit-based iOS browser) works with caveats: add Tukuin to your **Home Screen** via Share → **Add to Home Screen** (the app shows the steps); data in the browser tab is separate from the Home Screen app, so move data with backup/restore. iOS doesn't offer persistent storage, so data can be cleared when storage is full or the app hasn't been opened for a while — download backups regularly or connect Google Drive. iOS support hasn't been tested exhaustively across every version/device.
+
+When a required browser capability is missing, Tukuin shows a friendly guidance screen instead of a technical error.
 
 ### License
 

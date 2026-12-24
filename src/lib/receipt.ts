@@ -35,10 +35,12 @@ export function formatDateTime(iso: string, locale: string) {
 }
 
 export function orderLabelText(type: OrderLabelType | null, label: string | null, t: Translate) {
-  if (!type) return null
-  if (type === 'dinein') return t('kasir.orderDinein')
-  if (type === 'takeaway') return t('kasir.orderTakeaway')
-  return label?.trim() || t('kasir.orderCustom')
+  const note = label?.trim()
+  const parts: string[] = []
+  if (type === 'dinein') parts.push(t('kasir.orderDinein'))
+  else if (type === 'takeaway') parts.push(t('kasir.orderTakeaway'))
+  if (note) parts.push(note)
+  return parts.length > 0 ? parts.join(' · ') : null
 }
 
 export function discountLabel(

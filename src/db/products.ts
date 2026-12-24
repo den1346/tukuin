@@ -14,6 +14,7 @@ export type AdminProduct = {
   category_name: string | null
   combo_count: number
   used_combos: string | null
+  tampil_di_kasir: number
 }
 
 export type ComboComponent = {
@@ -32,6 +33,7 @@ export type ProductInput = {
   cost: number
   stock: number | null
   barcode: string | null
+  tampilDiKasir: boolean
   components: { component_id: number; portion: number }[]
 }
 
@@ -55,19 +57,6 @@ const COMPONENT_USERS_OF_ROW_SQL = `
   JOIN products cp ON cp.id = ci.combo_id
   WHERE ci.component_id = p.id`
 
-function visibilityStatement(ids: number[]): SqlStatement {
-  return {
-    kind: 'run',
-    sql: `UPDATE products
-             SET tampil_di_kasir = CASE
-               WHEN EXISTS (SELECT 1 FROM combo_items ci WHERE ci.component_id = products.id) THEN 0
-               ELSE 1
-             END
-           WHERE id IN (${ids.map(() => '?').join(',')})`,
-    params: ids,
-  }
-}
-
 function isBarcodeConflict(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
   return /UNIQUE constraint failed/i.test(message) && /barcode/i.test(message)
@@ -77,7 +66,7 @@ export async function listAdminProducts() {
   return dbQuery<AdminProduct>(
     `SELECT
        p.id, p.name, p.type, p.price, p.cost, p.stock, p.barcode,
-       p.category_id,
+       p.category_id, p.tampil_di_kasir,
        c.name AS category_name,
        (SELECT COUNT(*) FROM combo_items ci WHERE ci.combo_id = p.id) AS combo_count,
        (${COMPONENT_USERS_OF_ROW_SQL}) AS used_combos
@@ -177,9 +166,9 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
   if (input.id === null) {
     statements.push({
       kind: 'run',
-      sql: `INSERT INTO products (name, category_id, type, price, cost, stock, barcode)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      params: [name, categoryId, input.type, price, cost, stock, barcode],
+      sql: `INSERT INTO products (name, category_id, type, price, cost, stock, barcode, tampil_di_kasir)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [name, categoryId, input.type, price, cost, stock, barcode, input.tampilDiKasir ? 1 : 0],
     })
     for (const item of components) {
       statements.push({
@@ -194,9 +183,20 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
       kind: 'run',
       sql: `UPDATE products
                SET name = ?, category_id = ?, type = ?, price = ?, cost = ?, stock = ?,
-                   barcode = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                   barcode = ?, tampil_di_kasir = ?,
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
              WHERE id = ?`,
-      params: [name, categoryId, input.type, price, cost, stock, barcode, input.id],
+      params: [
+        name,
+        categoryId,
+        input.type,
+        price,
+        cost,
+        stock,
+        barcode,
+        input.tampilDiKasir ? 1 : 0,
+        input.id,
+      ],
     })
     statements.push({
       kind: 'run',
@@ -212,10 +212,16 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
     }
   }
 
-  const affected = [
-    ...new Set([...previousComponentIds, ...components.map((item) => item.component_id)]),
-  ].filter((id) => id !== input.id)
-  if (affected.length > 0) statements.push(visibilityStatement(affected))
+  const newlyAdded = [
+    ...new Set(components.map((item) => item.component_id)),
+  ].filter((id) => id !== input.id && !previousComponentIds.includes(id))
+  if (newlyAdded.length > 0) {
+    statements.push({
+      kind: 'run',
+      sql: `UPDATE products SET tampil_di_kasir = 0 WHERE id IN (${newlyAdded.map(() => '?').join(',')})`,
+      params: newlyAdded,
+    })
+  }
 
   try {
     const results = await dbTx(statements)
@@ -237,17 +243,6 @@ export async function deleteProduct(id: number): Promise<DeleteProductResult> {
   const names = used[0]?.names
   if (names) return { ok: false, code: 'used_in_combo', detail: names }
 
-  const oldComponents = await dbQuery<{ component_id: number }>(
-    `SELECT component_id FROM combo_items WHERE combo_id = ?`,
-    [id],
-  )
-  const affected = oldComponents.map((row) => row.component_id).filter((cid) => cid !== id)
-
-  const statements: SqlStatement[] = [
-    { kind: 'run', sql: `DELETE FROM products WHERE id = ?`, params: [id] },
-  ]
-  if (affected.length > 0) statements.push(visibilityStatement(affected))
-
-  await dbTx(statements)
+  await dbRun(`DELETE FROM products WHERE id = ?`, [id])
   return { ok: true }
 }

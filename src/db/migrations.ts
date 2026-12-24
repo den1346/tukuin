@@ -100,4 +100,89 @@ export const MIGRATIONS: Migration[] = [
       INSERT INTO payment_methods (name, is_cash, sort_order) VALUES ('Tunai', 1, 0);
     `,
   },
+  {
+    version: 2,
+    sql: `
+      CREATE TABLE products_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+        type TEXT NOT NULL DEFAULT 'standar'
+          CHECK (type IN ('standar', 'combo')),
+        price INTEGER NOT NULL DEFAULT 0 CHECK (price >= 0),
+        cost INTEGER NOT NULL DEFAULT 0 CHECK (cost >= 0),
+        stock INTEGER CHECK (stock IS NULL OR stock >= 0),
+        barcode TEXT,
+        tampil_di_kasir INTEGER NOT NULL DEFAULT 1 CHECK (tampil_di_kasir IN (0, 1)),
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      INSERT INTO products_v2
+        (id, name, category_id, type, price, cost, stock, barcode, tampil_di_kasir, active, created_at, updated_at)
+      SELECT
+        id, name, category_id,
+        CASE WHEN type IN ('jasa', 'digital') THEN 'standar' ELSE type END,
+        price, cost,
+        CASE WHEN type IN ('jasa', 'digital') THEN NULL ELSE stock END,
+        barcode, tampil_di_kasir, active, created_at, updated_at
+      FROM products;
+
+      DROP TABLE products;
+      ALTER TABLE products_v2 RENAME TO products;
+
+      CREATE UNIQUE INDEX idx_products_barcode
+        ON products (barcode)
+        WHERE barcode IS NOT NULL AND barcode <> '';
+      CREATE INDEX idx_products_category ON products (category_id);
+      CREATE INDEX idx_products_active ON products (active);
+
+      CREATE TABLE transaction_items_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+        product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL DEFAULT 'standar'
+          CHECK (type IN ('standar', 'combo')),
+        price INTEGER NOT NULL DEFAULT 0,
+        cost INTEGER NOT NULL DEFAULT 0,
+        qty INTEGER NOT NULL CHECK (qty > 0),
+        subtotal INTEGER NOT NULL DEFAULT 0
+      );
+
+      INSERT INTO transaction_items_v2
+        (id, transaction_id, product_id, name, type, price, cost, qty, subtotal)
+      SELECT
+        id, transaction_id, product_id, name,
+        CASE WHEN type IN ('jasa', 'digital') THEN 'standar' ELSE type END,
+        price, cost, qty, subtotal
+      FROM transaction_items;
+
+      DROP TABLE transaction_items;
+      ALTER TABLE transaction_items_v2 RENAME TO transaction_items;
+
+      CREATE INDEX idx_transaction_items_trx ON transaction_items (transaction_id);
+      CREATE INDEX idx_transaction_items_product ON transaction_items (product_id);
+    `,
+  },
+  {
+    version: 3,
+    sql: `
+      CREATE TABLE stock_adjustments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+        product_name TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('tambah', 'kurang', 'set')),
+        qty INTEGER NOT NULL CHECK (qty >= 0),
+        before_stock INTEGER NOT NULL CHECK (before_stock >= 0),
+        after_stock INTEGER NOT NULL CHECK (after_stock >= 0),
+        note TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      CREATE INDEX idx_stock_adjustments_product ON stock_adjustments (product_id);
+      CREATE INDEX idx_stock_adjustments_created_at ON stock_adjustments (created_at);
+    `,
+  },
 ]
