@@ -99,7 +99,7 @@ Tukuin bisa mencetak struk ke printer termal **ESC/POS** dengan dua metode:
 - **Bluetooth (BLE) — bawaan.** Mencetak langsung dari browser lewat Web Bluetooth tanpa aplikasi tambahan.
 - **RawBT (Android).** Mencetak lewat aplikasi pihak ketiga RawBT, cocok untuk printer Bluetooth Classic (SPP) yang sudah dipasangkan di HP.
 
-Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 42 kolom untuk 80 mm, encoding CP437 dengan transliterasi karakter umum) dan dikirim per potongan kecil agar printer tidak kelebihan data.
+Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 42 kolom untuk 80 mm, encoding CP437 dengan transliterasi karakter umum) dan dikirim per potongan kecil agar printer tidak kelebihan data. Baris yang melebihi lebar normal otomatis dikecilkan dengan Font B (42/56 kolom) agar muat sebelum di-wrap jika masih terlalu panjang.
 
 **Metode Bluetooth (BLE) — menyiapkan printer**
 1. Nyalakan printer termal dan pastikan kertas terpasang.
@@ -126,7 +126,7 @@ Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 4
 **Checklist uji fisik 58 mm dan 80 mm — Bluetooth (BLE)** (ulangi untuk tiap lebar kertas):
 - [ ] Pengaturan → Toko → Printer: pilih lebar yang sesuai dan metode **Bluetooth (BLE)**, **Pilih printer** menemukan printer, nama printer tampil setelah dipilih.
 - [ ] **Tes cetak** keluar dengan judul toko, baris lebar kertas, dan potongan kertas bisa dibaca rapi.
-- [ ] Tidak ada baris struk yang terpotong atau terlipat ke kiri; nama produk panjang terbungkus rapi sesuai lebar kertas.
+- [ ] Tidak ada baris struk yang terpotong atau terlipat ke kiri; baris panjang dikecilkan otomatis dan baru terbungkus rapi jika tetap melebihi lebar kertas (butuh dukungan Font B ESC/POS pada printer).
 - [ ] Struk penjualan berisi nama toko, alamat/WA, kode & tanggal, item, diskon (kalau ada), total tebal, metode bayar, dan kembalian (kalau tunai).
 - [ ] Karakter umum tampil benar: `Rp`, `×`, `—`, dan angka desimal (mis. `Rp 12.500,50`); simbol yang tidak didukung tampil sebagai `?` tanpa merusak baris lain.
 - [ ] Perintah potong kertas bekerja setelah struk selesai (ada feed kecil sebelum potong).
@@ -245,7 +245,7 @@ Tukuin can print receipts to **ESC/POS** thermal printers in two ways:
 - **Bluetooth (BLE) — default.** Prints directly from the browser over Web Bluetooth with no extra app.
 - **RawBT (Android).** Prints through the third-party RawBT app, useful for Bluetooth Classic (SPP) printers paired with the phone.
 
-Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 80 mm, CP437 encoding with transliteration for common characters) and send it in small chunks so the printer isn't overwhelmed.
+Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 80 mm, CP437 encoding with transliteration for common characters) and send it in small chunks so the printer isn't overwhelmed. Lines that exceed the normal width are automatically condensed with Font B (42/56 columns) before wrapping if still too long.
 
 **Bluetooth (BLE) method — setting up the printer**
 1. Turn on the thermal printer and make sure paper is loaded.
@@ -272,7 +272,7 @@ Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 
 **Physical test checklist for 58 mm and 80 mm — Bluetooth (BLE)** (repeat for each paper width):
 - [ ] Settings → Store → Printer: choose the matching width and **Bluetooth (BLE)** method, **Choose printer** finds the printer, and its name appears after selection.
 - [ ] **Test print** outputs the heading, paper width line, and cleanly cut paper.
-- [ ] No receipt line is clipped or wrapped incorrectly; long product names wrap neatly within the paper width.
+- [ ] No receipt line is clipped or wrapped incorrectly; long lines automatically shrink and only wrap neatly if still wider than the paper (requires ESC/POS Font B support on the printer).
 - [ ] A sales receipt contains store name, address/WA, code & date, items, discount (if any), bold total, payment method, and change (for cash).
 - [ ] Common characters print correctly: `Rp`, `×`, `—`, and decimal amounts (e.g. `Rp 12.500,50`); unsupported symbols appear as `?` without breaking other lines.
 - [ ] The cut command works at the end of the receipt (a small feed before cutting).

@@ -52,7 +52,7 @@ import {
 } from '../lib/format'
 import { DRIVE_ENABLED, DRIVE_EVENT } from '../lib/gdrive'
 import { detectDevice } from '../lib/platform'
-import { formatDateTime } from '../lib/receipt'
+import { formatDateTime, paymentMethodLabel } from '../lib/receipt'
 
 type SettingsTab = 'toko' | 'aplikasi' | 'data'
 
@@ -944,7 +944,9 @@ export function PengaturanScreen({
                     <Icon name="wallet" className="size-[17px]" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-semibold">{item.name}</div>
+                    <div className="truncate text-[13px] font-semibold">
+                      {paymentMethodLabel(item.name, item.is_cash, t)}
+                    </div>
                     <div className="mt-px text-[11px] text-muted">
                       {item.is_cash === 1
                         ? t('pengaturan.cashHint')

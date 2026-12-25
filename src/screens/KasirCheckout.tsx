@@ -12,6 +12,7 @@ import {
   discountLabel,
   formatDateTime,
   orderLabelText,
+  paymentMethodLabel,
   type ReceiptData,
 } from '../lib/receipt'
 import {
@@ -185,7 +186,7 @@ export function PaymentSheet({
                       setError(null)
                     }}
                   >
-                    {item.name}
+                    {paymentMethodLabel(item.name, item.is_cash, t)}
                   </Chip>
                 ))}
               </div>
@@ -490,7 +491,11 @@ export function ReceiptSheet({
                 <span className="num">{format.money(receipt.total)}</span>
               </div>
               <div className="flex justify-between pt-1 text-muted">
-                <span>{t('kasir.paidVia', { method: receipt.paymentMethodName })}</span>
+                <span>
+                  {t('kasir.paidVia', {
+                    method: paymentMethodLabel(receipt.paymentMethodName, receipt.isCash, t),
+                  })}
+                </span>
                 <span className="num font-semibold text-ink">
                   {format.money(receipt.paid)}
                 </span>

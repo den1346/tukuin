@@ -43,6 +43,10 @@ export function orderLabelText(type: OrderLabelType | null, label: string | null
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
+export function paymentMethodLabel(name: string, isCash: boolean | number, t: Translate) {
+  return isCash ? t('kasir.cashName') : name
+}
+
 export function discountLabel(
   data: Pick<ReceiptData, 'discountType' | 'discountValue'>,
   t: Translate,
@@ -80,7 +84,9 @@ export function buildReceiptText(
     lines.push(`${discountLabel(data, t)}: -${money(data.discountAmount)}`)
   }
   lines.push(`${t('kasir.total')}: ${money(data.total)}`)
-  lines.push(`${t('kasir.paidVia', { method: data.paymentMethodName })}: ${money(data.paid)}`)
+  lines.push(
+    `${t('kasir.paidVia', { method: paymentMethodLabel(data.paymentMethodName, data.isCash, t) })}: ${money(data.paid)}`,
+  )
   if (data.isCash && data.change > 0) lines.push(`${t('kasir.change')}: ${money(data.change)}`)
   const footer = data.footer || t('kasir.receiptThanks')
   if (footer) {

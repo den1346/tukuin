@@ -1,4 +1,4 @@
-import type { ReceiptData } from './receipt'
+import { paymentMethodLabel, type ReceiptData } from './receipt'
 import type { Formatter } from './format'
 import type { TranslationKey, TranslationVars } from '../i18n/context'
 
@@ -48,6 +48,10 @@ const TRANSLITERATE: Record<string, string> = {
 
 export function paperColumns(width: PaperWidth): number {
   return width === 80 ? 42 : 32
+}
+
+export function condensedPaperColumns(width: PaperWidth): number {
+  return width === 80 ? 56 : 42
 }
 
 function toPrintable(text: string): string {
@@ -133,10 +137,13 @@ class EscPosWriter {
   private readonly bytes: number[] = [ESC, 0x40]
   private align: 'left' | 'center' = 'left'
   private bold = false
+  private font: 'normal' | 'condensed' = 'normal'
   private readonly width: number
+  private readonly condensedWidth: number
 
-  constructor(width: number) {
+  constructor(width: number, condensedWidth = width) {
     this.width = width
+    this.condensedWidth = condensedWidth
   }
 
   private setAlign(align: 'left' | 'center') {
@@ -151,15 +158,41 @@ class EscPosWriter {
     this.bytes.push(ESC, 0x45, bold ? 0x01 : 0x00)
   }
 
-  line(text: string, options?: { align?: 'left' | 'center'; bold?: boolean }) {
+  private setFont(font: 'normal' | 'condensed') {
+    if (this.font === font) return
+    this.font = font
+    this.bytes.push(ESC, 0x4d, font === 'condensed' ? 0x01 : 0x00)
+  }
+
+  private emitLine(
+    text: string,
+    options: { align?: 'left' | 'center'; bold?: boolean } | undefined,
+    font: 'normal' | 'condensed',
+  ) {
     this.setAlign(options?.align ?? 'left')
     this.setBold(Boolean(options?.bold))
+    this.setFont(font)
     this.bytes.push(...encodeEscPosText(text), LF)
   }
 
+  line(text: string, options?: { align?: 'left' | 'center'; bold?: boolean }) {
+    this.emitLine(text, options, 'normal')
+  }
+
   wrapped(text: string, options?: { align?: 'left' | 'center'; bold?: boolean }) {
-    for (const line of wrapEscPosText(text, this.width)) {
-      this.line(line, options)
+    const printable = toPrintable(text).replace(/\r/g, '')
+    for (const rawLine of printable.split('\n')) {
+      if (rawLine.trim() === '') {
+        this.emitLine('', options, 'normal')
+        continue
+      }
+      const normalLines = wrapEscPosText(rawLine, this.width)
+      if (normalLines.length === 1 || this.condensedWidth <= this.width) {
+        for (const line of normalLines) this.emitLine(line, options, 'normal')
+        continue
+      }
+      const condensedLines = wrapEscPosText(rawLine, this.condensedWidth)
+      for (const line of condensedLines) this.emitLine(line, options, 'condensed')
     }
   }
 
@@ -177,6 +210,22 @@ class EscPosWriter {
       return
     }
     const leftWidth = this.width - rightLen - 1
+    const condensedLeftWidth = this.condensedWidth - rightLen - 1
+    const fitsNormal =
+      !leftText.includes('\n') && charCount(leftText) <= leftWidth
+    if (fitsNormal) {
+      const gap = Math.max(1, this.width - charCount(leftText) - rightLen)
+      this.line(`${leftText}${' '.repeat(gap)}${rightText}`, options)
+      return
+    }
+    if (condensedLeftWidth >= 8 && this.condensedWidth > this.width) {
+      const leftLines = wrapEscPosText(leftText, condensedLeftWidth)
+      const last = leftLines.pop() ?? ''
+      for (const line of leftLines) this.emitLine(line, options, 'condensed')
+      const gap = Math.max(1, this.condensedWidth - charCount(last) - rightLen)
+      this.emitLine(`${last}${' '.repeat(gap)}${rightText}`, options, 'condensed')
+      return
+    }
     if (leftWidth < 8) {
       this.wrapped(leftText, options)
       const pad = Math.max(0, this.width - rightLen)
@@ -193,6 +242,7 @@ class EscPosWriter {
   finish(): Uint8Array {
     this.setAlign('left')
     this.setBold(false)
+    this.setFont('normal')
     this.bytes.push(ESC, 0x64, 0x03)
     this.bytes.push(GS, 0x56, 0x42, 0x00)
     return Uint8Array.from(this.bytes)
@@ -225,7 +275,7 @@ export function buildReceiptEscPos(
   options: { width: PaperWidth; locale: string; format: Formatter; t: Translate },
 ): Uint8Array {
   const { width, locale, format, t } = options
-  const w = new EscPosWriter(paperColumns(width))
+  const w = new EscPosWriter(paperColumns(width), condensedPaperColumns(width))
 
   w.wrapped(data.storeName, { align: 'center', bold: true })
   if (data.storeAddress) w.wrapped(data.storeAddress, { align: 'center' })
@@ -250,7 +300,10 @@ export function buildReceiptEscPos(
     w.column(discountLabelLocal(data, t), `-${format.money(data.discountAmount)}`)
   }
   w.column(t('kasir.total'), format.money(data.total), { bold: true })
-  w.column(t('kasir.paidVia', { method: data.paymentMethodName }), format.money(data.paid))
+  w.column(
+    t('kasir.paidVia', { method: paymentMethodLabel(data.paymentMethodName, data.isCash, t) }),
+    format.money(data.paid),
+  )
   if (data.isCash && data.change > 0) {
     w.column(t('kasir.change'), format.money(data.change))
   }
@@ -267,7 +320,10 @@ export function buildTestPrintEscPos(options: {
   title: string
   lines: string[]
 }): Uint8Array {
-  const w = new EscPosWriter(paperColumns(options.width))
+  const w = new EscPosWriter(
+    paperColumns(options.width),
+    condensedPaperColumns(options.width),
+  )
   w.wrapped(options.title, { align: 'center', bold: true })
   w.line('')
   for (const line of options.lines) w.wrapped(line)

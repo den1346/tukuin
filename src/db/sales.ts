@@ -270,7 +270,7 @@ export type DailySummary = {
   itemsSold: number
 }
 
-export type PaymentTotal = { name: string; trx: number; total: number }
+export type PaymentTotal = { name: string; trx: number; total: number; isCash: number }
 export type TopProduct = { name: string; qty: number; revenue: number }
 
 export type TransactionSummary = {
@@ -279,6 +279,7 @@ export type TransactionSummary = {
   createdAt: string
   total: number
   paymentMethodName: string
+  isCash: number
   status: TransactionStatus
   itemCount: number
   orderLabelType: OrderLabelType | null
@@ -330,10 +331,13 @@ export async function loadDailyReport(rangeStart: string, rangeEnd: string): Pro
       range,
     ),
     dbQuery<PaymentTotal>(
-      `SELECT payment_method_name AS name, COUNT(*) AS trx, COALESCE(SUM(total), 0) AS total
-         FROM transactions
-        WHERE status = 'paid' AND created_at >= ? AND created_at < ?
-        GROUP BY payment_method_name
+      `SELECT t.payment_method_name AS name, COUNT(*) AS trx,
+              COALESCE(SUM(t.total), 0) AS total,
+              COALESCE(MAX(pm.is_cash), 0) AS isCash
+         FROM transactions t
+         LEFT JOIN payment_methods pm ON pm.id = t.payment_method_id
+        WHERE t.status = 'paid' AND t.created_at >= ? AND t.created_at < ?
+        GROUP BY t.payment_method_name
         ORDER BY total DESC, name COLLATE NOCASE`,
       range,
     ),
@@ -349,11 +353,13 @@ export async function loadDailyReport(rangeStart: string, rangeEnd: string): Pro
     ),
     dbQuery<TransactionSummary>(
       `SELECT t.id, t.code, t.created_at AS createdAt, t.total,
-              t.payment_method_name AS paymentMethodName, t.status,
+              t.payment_method_name AS paymentMethodName,
+              COALESCE(pm.is_cash, 0) AS isCash, t.status,
               t.order_label_type AS orderLabelType, t.order_label AS orderLabel,
               (SELECT COALESCE(SUM(ti.qty), 0) FROM transaction_items ti
                 WHERE ti.transaction_id = t.id) AS itemCount
          FROM transactions t
+         LEFT JOIN payment_methods pm ON pm.id = t.payment_method_id
         WHERE t.created_at >= ? AND t.created_at < ?
         ORDER BY t.created_at DESC, t.id DESC`,
       range,
@@ -365,26 +371,37 @@ export async function loadDailyReport(rangeStart: string, rangeEnd: string): Pro
   const itemsSold = Number(costRows[0]?.items ?? 0)
   return {
     summary: { trx, revenue, profit: revenue - cost, itemsSold },
-    payments: payments.map((row) => ({ ...row, trx: Number(row.trx), total: Number(row.total) })),
+    payments: payments.map((row) => ({
+      ...row,
+      trx: Number(row.trx),
+      total: Number(row.total),
+      isCash: Number(row.isCash ?? 0),
+    })),
     topProducts: topProducts.map((row) => ({
       ...row,
       qty: Number(row.qty),
       revenue: Number(row.revenue),
     })),
-    history: history.map((row) => ({ ...row, itemCount: Number(row.itemCount) })),
+    history: history.map((row) => ({
+      ...row,
+      isCash: Number(row.isCash ?? 0),
+      itemCount: Number(row.itemCount),
+    })),
   }
 }
 
 export async function loadTransactionDetail(id: number): Promise<TransactionDetail | null> {
   const rows = await dbQuery<Omit<TransactionDetail, 'items' | 'itemCount'>>(
-    `SELECT id, code, created_at AS createdAt, subtotal,
-            discount_type AS discountType, discount_value AS discountValue,
-            discount_amount AS discountAmount, total,
-            payment_method_name AS paymentMethodName, paid, change,
-            order_label_type AS orderLabelType, order_label AS orderLabel,
-            status, voided_at AS voidedAt
-       FROM transactions
-      WHERE id = ?`,
+    `SELECT t.id, t.code, t.created_at AS createdAt, t.subtotal,
+            t.discount_type AS discountType, t.discount_value AS discountValue,
+            t.discount_amount AS discountAmount, t.total,
+            t.payment_method_name AS paymentMethodName,
+            COALESCE(pm.is_cash, 0) AS isCash, t.paid, t.change,
+            t.order_label_type AS orderLabelType, t.order_label AS orderLabel,
+            t.status, t.voided_at AS voidedAt
+       FROM transactions t
+       LEFT JOIN payment_methods pm ON pm.id = t.payment_method_id
+      WHERE t.id = ?`,
     [id],
   )
   const tx = rows[0]

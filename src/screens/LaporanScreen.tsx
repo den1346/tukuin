@@ -10,7 +10,7 @@ import {
   type TransactionSummary,
 } from '../db/sales'
 import { useI18n } from '../i18n/context'
-import { discountLabel, formatDateTime, orderLabelText } from '../lib/receipt'
+import { discountLabel, formatDateTime, orderLabelText, paymentMethodLabel } from '../lib/receipt'
 
 const SHEET =
   'sheet-enter flex max-h-[92dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[22px] border-[1.5px] border-b-0 border-ink bg-bg'
@@ -68,7 +68,8 @@ function HistoryRow({ row, onOpen }: { row: TransactionSummary; onOpen: () => vo
           )}
         </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted">
-          {formatTime(row.createdAt, locale)} · {row.paymentMethodName} ·{' '}
+          {formatTime(row.createdAt, locale)} ·{' '}
+          {paymentMethodLabel(row.paymentMethodName, row.isCash, t)} ·{' '}
           {t('laporan.itemCount', { count: format.count(row.itemCount) })}
         </span>
       </span>
@@ -223,7 +224,11 @@ function TransactionSheet({
 
               <div className="mt-3 rounded-[16px] border-[1.5px] border-ink bg-surface p-4 shadow-card">
                 <div className="flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-muted">
-                  <span>{t('kasir.paidVia', { method: detail.paymentMethodName })}</span>
+                  <span>
+                    {t('kasir.paidVia', {
+                      method: paymentMethodLabel(detail.paymentMethodName, detail.isCash, t),
+                    })}
+                  </span>
                   <span className="num font-semibold">{detail.code}</span>
                 </div>
                 {order && (
@@ -270,7 +275,11 @@ function TransactionSheet({
                     <span className="num">{money(detail.total)}</span>
                   </div>
                   <div className="flex justify-between pt-1 text-muted">
-                    <span>{t('kasir.paidVia', { method: detail.paymentMethodName })}</span>
+                    <span>
+                      {t('kasir.paidVia', {
+                        method: paymentMethodLabel(detail.paymentMethodName, detail.isCash, t),
+                      })}
+                    </span>
                     <span className="num font-semibold text-ink">{money(detail.paid)}</span>
                   </div>
                   {detail.change > 0 && (
@@ -482,7 +491,9 @@ export function LaporanScreen() {
                   className="flex items-center justify-between gap-2 border-t border-dashed border-line-soft py-2 first:border-t-0 first:pt-1.5 last:pb-0"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[12.5px] font-semibold">{row.name}</div>
+                    <div className="truncate text-[12.5px] font-semibold">
+                      {paymentMethodLabel(row.name, row.isCash, t)}
+                    </div>
                     <div className="text-[10.5px] text-muted">
                       {t('laporan.trxCount', { count: format.count(row.trx) })}
                     </div>
