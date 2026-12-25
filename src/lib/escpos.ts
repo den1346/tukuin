@@ -44,6 +44,26 @@ const TRANSLITERATE: Record<string, string> = {
   '←': '<-',
   '€': 'EUR',
   '✓': 'v',
+  '©': '(c)',
+  '®': '(R)',
+  '™': 'TM',
+  '★': '*',
+  '☆': '*',
+  '♥': '<3',
+  'đ': 'd',
+  'Đ': 'D',
+  'ø': 'o',
+  'Ø': 'O',
+  'ł': 'l',
+  'Ł': 'L',
+  'œ': 'oe',
+  'Œ': 'OE',
+  'þ': 'th',
+  'Þ': 'Th',
+  'ð': 'd',
+  'Ð': 'D',
+  'ı': 'i',
+  'İ': 'I',
 }
 
 export function paperColumns(width: PaperWidth): number {
@@ -67,11 +87,35 @@ function toPrintable(text: string): string {
       result += code === LF ? '\n' : '?'
       continue
     }
+    if (
+      (code >= 0x300 && code <= 0x36f) ||
+      code === 0x200b ||
+      code === 0x200c ||
+      code === 0x200d ||
+      code === 0xfe0f ||
+      code === 0xfeff
+    ) {
+      continue
+    }
     if (code < 0x80 || char in CP437) {
       result += char
       continue
     }
-    result += TRANSLITERATE[char] ?? '?'
+    const mapped = TRANSLITERATE[char]
+    if (mapped !== undefined) {
+      result += mapped
+      continue
+    }
+    const base = char.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    if (
+      base !== '' &&
+      base !== char &&
+      Array.from(base).every((item) => (item.codePointAt(0) ?? 0) < 0x80)
+    ) {
+      result += base
+      continue
+    }
+    result += '?'
   }
   return result
 }
@@ -197,7 +241,10 @@ class EscPosWriter {
   }
 
   column(left: string, right: string, options?: { bold?: boolean }) {
-    const rightText = toPrintable(right)
+    const rawRight = toPrintable(right)
+    const rightText = rawRight.includes('\n')
+      ? rawRight.replace(/\s*\n\s*/g, ' ').trim()
+      : rawRight
     const rightLen = charCount(rightText)
     const leftText = toPrintable(left)
     if (rightLen === 0) {

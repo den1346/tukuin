@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BarcodeScanner, type ScanResult } from '../components/BarcodeScanner'
 import { Icon } from '../components/Icon'
 import { Button, Chip, EmptyState, IconButton, Segmented } from '../components/ui'
@@ -9,6 +9,7 @@ import type { StoreProfile } from '../db/settings'
 import { useI18n } from '../i18n/context'
 import { computeDiscount, type DiscountType } from '../lib/cart'
 import {
+  centsToMoneyInput,
   formatMoneyInputValue,
   parseMoneyInput,
   sanitizeMoneyInput,
@@ -404,9 +405,11 @@ function CartSheet({
 export function KasirScreen({
   profile,
   onOpenBackup,
+  active = true,
 }: {
   profile: StoreProfile
   onOpenBackup: () => void
+  active?: boolean
 }) {
   const { format, t } = useI18n()
   const [products, setProducts] = useState<KasirProduct[] | null>(null)
@@ -416,7 +419,11 @@ export function KasirScreen({
   const [cart, setCart] = useState<Record<number, number>>({})
   const [sheetOpen, setSheetOpen] = useState(false)
   const [discountType, setDiscountType] = useState<DiscountType>('nominal')
-  const [discountInput, setDiscountInput] = useState('')
+  const [discountInputs, setDiscountInputs] = useState<Record<DiscountType, string>>({
+    nominal: '',
+    persen: '',
+  })
+  const discountInput = discountInputs[discountType]
   const [orderType, setOrderType] = useState<OrderType | null>(null)
   const [orderNote, setOrderNote] = useState('')
   const [scanOpen, setScanOpen] = useState(false)
@@ -425,6 +432,12 @@ export function KasirScreen({
   const [receipt, setReceipt] = useState<ReceiptData | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [backupDue, setBackupDue] = useState(false)
+  const wasActive = useRef(active)
+
+  useEffect(() => {
+    if (active && !wasActive.current) setRefreshKey((key) => key + 1)
+    wasActive.current = active
+  }, [active])
 
   useEffect(() => {
     if (!toast) return
@@ -561,7 +574,7 @@ export function KasirScreen({
 
   const resetCartExtras = () => {
     setDiscountType('nominal')
-    setDiscountInput('')
+    setDiscountInputs({ nominal: '', persen: '' })
     setOrderType(null)
     setOrderNote('')
   }
@@ -574,7 +587,8 @@ export function KasirScreen({
 
   const changeQty = (product: KasirProduct, delta: number) => {
     if (delta < 0 && items.length === 1 && (cart[product.id] ?? 0) <= 1) {
-      clearCart()
+      setCart({})
+      setSheetOpen(false)
       return
     }
     if (delta > 0 && (cart[product.id] ?? 0) >= cartMaxQty(product, cart, byId)) {
@@ -594,12 +608,22 @@ export function KasirScreen({
 
   const changeDiscountType = (next: DiscountType) => {
     if (next === discountType) return
-    if (next === 'persen') {
-      const whole = Math.floor(parseMoneyInput(discountInput) / 100)
-      setDiscountInput(discountInput === '' ? '' : String(Math.min(100, whole)))
-    } else {
-      const percent = Math.min(100, Math.max(0, Math.floor(Number(discountInput || 0))))
-      setDiscountInput(discountInput === '' ? '' : String(percent))
+    if (!discountInputs[next] && discountInput !== '') {
+      if (next === 'persen') {
+        const nominal = parseMoneyInput(discountInput)
+        if (subtotal > 0 && nominal > 0) {
+          const percent = Math.min(100, Math.floor((nominal / subtotal) * 100))
+          if (percent > 0) {
+            setDiscountInputs((prev) => ({ ...prev, persen: String(percent) }))
+          }
+        }
+      } else {
+        const percent = Math.min(100, Math.max(0, Math.floor(Number(discountInput || 0))))
+        const nominal = computeDiscount(subtotal, 'persen', percent)
+        if (nominal > 0) {
+          setDiscountInputs((prev) => ({ ...prev, nominal: centsToMoneyInput(nominal) }))
+        }
+      }
     }
     setDiscountType(next)
   }
@@ -608,10 +632,11 @@ export function KasirScreen({
     if (discountType === 'persen') {
       let digits = raw.replace(/\D/g, '').slice(0, 3)
       if (digits !== '' && Number(digits) > 100) digits = '100'
-      setDiscountInput(digits)
+      setDiscountInputs((prev) => ({ ...prev, persen: digits }))
       return
     }
-    setDiscountInput(sanitizeMoneyInput(raw, format.locale))
+    const nominal = sanitizeMoneyInput(raw, format.locale)
+    setDiscountInputs((prev) => ({ ...prev, nominal }))
   }
 
   const handlePay = async (method: PaymentMethod, paid: number): Promise<PayOutcome> => {

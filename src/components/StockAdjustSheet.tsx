@@ -146,6 +146,9 @@ export function StockAdjustSheet({
           setError(t('produk.adjustSame'))
         } else if (result.code === 'invalid_qty') {
           setError(t('produk.adjustQtyInvalid'))
+        } else if (result.code === 'conflict') {
+          if (typeof result.current === 'number') setCurrent(result.current)
+          setError(t('produk.adjustConflict'))
         } else {
           setError(t('produk.adjustError'))
         }

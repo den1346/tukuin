@@ -44,6 +44,7 @@ function App() {
   const [attempt, setAttempt] = useState(0)
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [focusBackup, setFocusBackup] = useState(false)
+  const [confirmUpdate, setConfirmUpdate] = useState(false)
 
   useEffect(() => {
     if (!device.supported) return
@@ -252,7 +253,9 @@ function App() {
   return (
     <AppFrame>
       <main className="relative min-h-0 flex-1">
-        {tab === 'kasir' && <KasirScreen profile={boot.setup.profile} onOpenBackup={openBackup} />}
+        <div className={tab === 'kasir' ? 'absolute inset-0' : 'hidden'}>
+          <KasirScreen profile={boot.setup.profile} onOpenBackup={openBackup} active={tab === 'kasir'} />
+        </div>
         {tab === 'produk' && <ProdukScreen />}
         {tab === 'laporan' && <LaporanScreen profile={boot.setup.profile} />}
         {tab === 'pengaturan' && (
@@ -276,9 +279,57 @@ function App() {
             <Icon name="refresh" className="size-[18px]" />
           </span>
           <p className="min-w-0 flex-1 text-xs leading-snug font-bold">{t('update.ready')}</p>
-          <Button variant="pill" disabled={updating} onClick={applyUpdate} className="flex-none">
+          <Button
+            variant="pill"
+            disabled={updating}
+            onClick={() => setConfirmUpdate(true)}
+            className="flex-none"
+          >
             {updating ? t('update.updating') : t('update.action')}
           </Button>
+        </div>
+      )}
+      {confirmUpdate && (
+        <div
+          role="presentation"
+          onClick={() => {
+            if (!updating) setConfirmUpdate(false)
+          }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(20,13,8,.5)]"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('update.confirmTitle')}
+            onClick={(event) => event.stopPropagation()}
+            className="sheet-enter w-full max-w-[430px] rounded-t-[22px] border-[1.5px] border-b-0 border-ink bg-bg px-4 pt-4 pb-[max(16px,env(safe-area-inset-bottom))]"
+          >
+            <h3 className="font-display text-[17px] font-extrabold">
+              {t('update.confirmTitle')}
+            </h3>
+            <p className="mt-1 text-[12px] leading-relaxed text-muted">
+              {t('update.confirmText')}
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Button
+                variant="ghost"
+                disabled={updating}
+                onClick={() => setConfirmUpdate(false)}
+              >
+                {t('update.cancel')}
+              </Button>
+              <Button
+                icon="refresh"
+                disabled={updating}
+                onClick={() => {
+                  setConfirmUpdate(false)
+                  applyUpdate()
+                }}
+              >
+                {updating ? t('update.updating') : t('update.confirmYes')}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
       <BottomNav active={tab} onChange={changeTab} />

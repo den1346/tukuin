@@ -130,7 +130,7 @@ function TransactionSheet({
   saleId: number
   profile: StoreProfile
   onClose: () => void
-  onVoided: () => void
+  onVoided: (alreadyVoid: boolean) => void
 }) {
   const { format, locale, t } = useI18n()
   const [detail, setDetail] = useState<TransactionDetail | null>(null)
@@ -181,11 +181,12 @@ function TransactionSheet({
     setError(null)
     try {
       const result = await voidSale(detail.id)
-      if (result.ok || result.code === 'already_void') {
+      const alreadyVoid = !result.ok && result.code === 'already_void'
+      if (result.ok || alreadyVoid) {
         const refreshed = await loadTransactionDetail(detail.id)
         if (refreshed) setDetail(refreshed)
         setConfirming(false)
-        if (result.ok) onVoided()
+        onVoided(alreadyVoid)
       } else {
         setError(t('laporan.voidError'))
       }
@@ -454,6 +455,14 @@ export function LaporanScreen({ profile }: { profile: StoreProfile }) {
   }, [toast])
 
   useEffect(() => {
+    const timer = setInterval(() => {
+      const now = startOfDay(new Date()).getTime()
+      setTodayStart((prev) => (prev === now ? prev : now))
+    }, 60_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     const range = dayRange(day)
     const key = `${range.key}|${reloadKey}`
@@ -550,14 +559,23 @@ export function LaporanScreen({ profile }: { profile: StoreProfile }) {
             </span>
           </div>
           <div className="num mt-1.5 font-display text-3xl leading-tight font-extrabold">
-            {format.money(summary.revenue)}
+            {report ? (
+              format.money(summary.revenue)
+            ) : (
+              <span
+                aria-hidden="true"
+                className="mt-1 block h-9 w-40 animate-pulse rounded-lg bg-on-primary/25"
+              />
+            )}
           </div>
-          <div className="mt-1 text-[11px] text-on-primary/80">
-            {summary.trx > 0
-              ? t('laporan.trxCount', { count: format.count(summary.trx) })
-              : isToday
-                ? t('laporan.emptyToday')
-                : t('laporan.emptyDay')}
+          <div className="mt-1 text-[11px] text-on-primary/80" role={report ? undefined : 'status'}>
+            {!report
+              ? t('laporan.loading')
+              : summary.trx > 0
+                ? t('laporan.trxCount', { count: format.count(summary.trx) })
+                : isToday
+                  ? t('laporan.emptyToday')
+                  : t('laporan.emptyDay')}
           </div>
         </div>
 
@@ -565,7 +583,16 @@ export function LaporanScreen({ profile }: { profile: StoreProfile }) {
           {stats.map((stat) => (
             <Card key={stat.label} className="px-3 py-2.5">
               <div className="text-[10.5px] font-semibold text-muted">{stat.label}</div>
-              <div className="num mt-0.5 font-display text-[17px] font-extrabold">{stat.value}</div>
+              <div className="num mt-0.5 font-display text-[17px] font-extrabold">
+                {report ? (
+                  stat.value
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="mt-1 block h-5 w-20 animate-pulse rounded bg-line-soft"
+                  />
+                )}
+              </div>
             </Card>
           ))}
         </div>
@@ -650,9 +677,9 @@ export function LaporanScreen({ profile }: { profile: StoreProfile }) {
           saleId={selectedId}
           profile={profile}
           onClose={() => setSelectedId(null)}
-          onVoided={() => {
+          onVoided={(alreadyVoid) => {
             setReloadKey((key) => key + 1)
-            setToast(t('laporan.voided'))
+            setToast(t(alreadyVoid ? 'laporan.alreadyVoid' : 'laporan.voided'))
           }}
         />
       )}

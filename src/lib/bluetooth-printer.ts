@@ -14,6 +14,7 @@ const PREFERRED_CHARACTERISTICS = [
 
 const DEFAULT_CHUNK_SIZE = 100
 const DEFAULT_CHUNK_DELAY_MS = 20
+const CONNECT_TIMEOUT_MS = 12_000
 
 export type PrinterErrorCode =
   | 'unsupported'
@@ -165,12 +166,26 @@ async function findWritableCharacteristic(server: ServerLike): Promise<Character
   return fallback
 }
 
+function withTimeout<T>(task: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  return Promise.race([
+    task,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new PrinterError('connect_failed')), ms)
+    }),
+  ]).finally(() => {
+    if (timer !== null) clearTimeout(timer)
+  })
+}
+
 async function connectDevice(device: PrinterDeviceLike): Promise<Connection> {
   if (!device.gatt) throw new PrinterError('not_compatible')
   let server: ServerLike
   try {
-    server = await device.gatt.connect()
+    server = await withTimeout(device.gatt.connect(), CONNECT_TIMEOUT_MS)
   } catch (error) {
+    disconnect(device)
+    if (error instanceof PrinterError) throw error
     throw new PrinterError(errorCode(error, 'connect_failed'))
   }
   const characteristic = await findWritableCharacteristic(server)
@@ -257,26 +272,44 @@ export async function printWithSavedOrChooser(
   const bluetooth = options?.bluetooth === undefined ? getBluetooth() : options.bluetooth
   if (!bluetooth) throw new PrinterError('unsupported')
 
-  let device: PrinterDeviceLike | null = null
+  const sendTo = async (
+    target: PrinterDeviceLike,
+    fallbackName?: string | null,
+  ): Promise<PrinterDeviceInfo> => {
+    let connection: Connection | null = null
+    try {
+      connection = await connectDevice(target)
+      await sendBytes(connection.characteristic, bytes, options)
+      return {
+        id: target.id,
+        name: target.name?.trim() || fallbackName || 'Printer',
+      }
+    } finally {
+      disconnect(connection?.device ?? target)
+    }
+  }
+
+  let savedDevice: PrinterDeviceLike | null = null
   if (saved?.deviceId && typeof bluetooth.getDevices === 'function') {
     try {
       const devices = await bluetooth.getDevices()
-      device = devices.find((item) => item.id === saved.deviceId) ?? null
+      savedDevice = devices.find((item) => item.id === saved.deviceId) ?? null
     } catch {
-      device = null
+      savedDevice = null
     }
   }
-  if (!device) device = await requestDevice(bluetooth)
-
-  let connection: Connection | null = null
-  try {
-    connection = await connectDevice(device)
-    await sendBytes(connection.characteristic, bytes, options)
-    return {
-      id: device.id,
-      name: device.name?.trim() || saved?.deviceName || 'Printer',
+  if (savedDevice) {
+    try {
+      return await sendTo(savedDevice, saved?.deviceName)
+    } catch (error) {
+      if (
+        !(error instanceof PrinterError) ||
+        (error.code !== 'connect_failed' && error.code !== 'not_compatible')
+      ) {
+        throw error
+      }
     }
-  } finally {
-    disconnect(connection?.device ?? device)
   }
+  const device = await requestDevice(bluetooth)
+  return sendTo(device, saved?.deviceName)
 }

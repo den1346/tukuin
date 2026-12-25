@@ -7,6 +7,7 @@ import {
 } from './bluetooth-printer'
 import { buildReceiptEscPos } from './escpos'
 import type { Formatter } from './format'
+import { isAndroidDevice } from './platform'
 import { openRawbtPrint } from './rawbt-printer'
 import type { ReceiptData } from './receipt'
 
@@ -33,7 +34,7 @@ export async function printReceipt(
     format,
     t,
   })
-  if (printer.mode === 'rawbt') {
+  if (printer.mode === 'rawbt' && isAndroidDevice()) {
     openRawbtPrint(bytes)
     return { noteKey: 'kasir.printSentRawbt', device: null }
   }

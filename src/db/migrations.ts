@@ -314,4 +314,23 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_products_active ON products (active);
     `,
   },
+  {
+    version: 8,
+    sql: `
+      UPDATE products
+         SET category_id = (
+           SELECT MIN(c2.id)
+             FROM categories c1
+             JOIN categories c2 ON lower(c2.name) = lower(c1.name)
+            WHERE c1.id = products.category_id
+         )
+       WHERE category_id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM categories c1 WHERE c1.id = products.category_id);
+
+      DELETE FROM categories
+       WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY lower(name));
+
+      CREATE UNIQUE INDEX idx_categories_name_nocase ON categories (lower(name));
+    `,
+  },
 ]

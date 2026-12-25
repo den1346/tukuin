@@ -285,15 +285,19 @@ async function handle(request: DbRequest): Promise<unknown> {
   }
 }
 
+let requestQueue: Promise<void> = Promise.resolve()
+
 scope.onmessage = (event) => {
   const request = event.data
-  void handle(request).then(
-    (result) => scope.postMessage({ id: request.id, ok: true, result }),
-    (error: unknown) =>
-      scope.postMessage({
-        id: request.id,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      }),
+  requestQueue = requestQueue.then(() =>
+    handle(request).then(
+      (result) => scope.postMessage({ id: request.id, ok: true, result }),
+      (error: unknown) =>
+        scope.postMessage({
+          id: request.id,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+    ),
   )
 }

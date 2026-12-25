@@ -47,7 +47,7 @@ import {
   type NumberFormat,
 } from '../lib/format'
 import { DRIVE_ENABLED, DRIVE_EVENT } from '../lib/gdrive'
-import { detectDevice } from '../lib/platform'
+import { detectDevice, isAndroidDevice } from '../lib/platform'
 import { formatDateTime, paymentMethodLabel } from '../lib/receipt'
 
 type SettingsTab = 'toko' | 'aplikasi' | 'data'
@@ -476,6 +476,7 @@ export function PengaturanScreen({
   const [unitDeleteError, setUnitDeleteError] = useState<string | null>(null)
   const [printer, setPrinter] = useState<PrinterSettings | null>(null)
   const [printerReload, setPrinterReload] = useState(0)
+  const [android] = useState(() => isAndroidDevice())
   const [printerPickBusy, setPrinterPickBusy] = useState(false)
   const [printerTestBusy, setPrinterTestBusy] = useState(false)
   const [printerError, setPrinterError] = useState<TranslationKey | null>(null)
@@ -535,7 +536,8 @@ export function PengaturanScreen({
     let cancelled = false
     loadPrinterSettings().then(
       (settings) => {
-        if (!cancelled) setPrinter(settings)
+        if (cancelled) return
+        setPrinter(!android && settings.mode === 'rawbt' ? { ...settings, mode: 'ble' } : settings)
       },
       () => {
         if (!cancelled) {
@@ -548,7 +550,7 @@ export function PengaturanScreen({
     return () => {
       cancelled = true
     }
-  }, [printerReload])
+  }, [printerReload, android])
 
   useEffect(() => {
     let cancelled = false
@@ -741,10 +743,12 @@ export function PengaturanScreen({
   }
 
   const handleRawbtTestPrint = () => {
-    if (printerTestBusy || !printer) return
+    if (printerTestBusy || printerPickBusy || !printer || !android) return
+    setPrinterTestBusy(true)
     setPrinterError(null)
     openRawbtPrint(buildTestPrintBytes(printer.paperWidth))
     setToast(t('pengaturan.printerRawbtSent'))
+    window.setTimeout(() => setPrinterTestBusy(false), 1200)
   }
 
   const formatValue = formatDraft?.numberFormat ?? format.numberFormat
@@ -1077,13 +1081,15 @@ export function PengaturanScreen({
                     ariaLabel={t('pengaturan.printerMethod')}
                     options={[
                       { value: 'ble', label: t('pengaturan.printerModeBle') },
-                      { value: 'rawbt', label: t('pengaturan.printerModeRawbt') },
+                      ...(android
+                        ? [{ value: 'rawbt', label: t('pengaturan.printerModeRawbt') }]
+                        : []),
                     ]}
                   />
                 </div>
               </div>
 
-              {printer.mode === 'ble' ? (
+              {printer.mode === 'ble' || !android ? (
                 <div className="border-t border-dashed border-line-soft pt-3">
                   <div className="flex items-center gap-2.5">
                     <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-surface-2 text-ink">
@@ -1184,7 +1190,7 @@ export function PengaturanScreen({
             </div>
           )}
         </Card>
-        {printer?.mode !== 'rawbt' && (
+        {!(printer?.mode === 'rawbt' && android) && (
           <p className="mx-0.5 mt-1.5 text-[11px] leading-relaxed text-muted">
             {t('pengaturan.printerHint')}
           </p>

@@ -25,7 +25,7 @@ export type AdjustStockResult =
   | { ok: true; before: number; after: number }
   | {
       ok: false
-      code: 'not_found' | 'not_tracked' | 'invalid_qty' | 'insufficient' | 'no_change'
+      code: 'not_found' | 'not_tracked' | 'invalid_qty' | 'insufficient' | 'no_change' | 'conflict'
       current?: number
     }
 
@@ -61,22 +61,34 @@ export async function adjustStock(input: AdjustStockInput): Promise<AdjustStockR
   }
 
   const note = input.note.trim() || null
-  await dbTx([
-    {
-      kind: 'run',
-      sql: `UPDATE products
-               SET stock = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             WHERE id = ?`,
-      params: [after, product.id],
-    },
+  const results = await dbTx([
     {
       kind: 'run',
       sql: `INSERT INTO stock_adjustments
               (product_id, product_name, mode, qty, before_stock, after_stock, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      params: [product.id, product.name, input.mode, qty, before, after, note],
+            SELECT id, name, ?, ?, ?, ?, ?
+              FROM products
+             WHERE id = ? AND stock = ? AND active = 1 AND type = 'standar'
+               AND stock IS NOT NULL`,
+      params: [input.mode, qty, before, after, note, product.id, before],
+    },
+    {
+      kind: 'run',
+      sql: `UPDATE products
+               SET stock = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ? AND stock = ? AND active = 1 AND type = 'standar'
+               AND stock IS NOT NULL`,
+      params: [after, product.id, before],
     },
   ])
+  const updated = results[1]
+  if (!updated || Array.isArray(updated) || updated.changes === 0) {
+    const fresh = await dbQuery<{ stock: number | null }>(
+      `SELECT stock FROM products WHERE id = ?`,
+      [product.id],
+    )
+    return { ok: false, code: 'conflict', current: fresh[0]?.stock ?? before }
+  }
   return { ok: true, before, after }
 }
 

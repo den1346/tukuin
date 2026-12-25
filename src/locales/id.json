@@ -103,7 +103,7 @@
   "kasir.printReceipt": "Cetak struk",
   "kasir.printing": "Mencetak…",
   "kasir.printSent": "Struk dikirim ke printer",
-  "kasir.printSentRawbt": "Struk dikirim ke RawBT",
+  "kasir.printSentRawbt": "Membuka RawBT…",
   "kasir.backupReminder": "Waktunya backup data",
   "kasir.backupReminderSub": "Ketuk untuk menyimpan salinan data",
 
@@ -181,6 +181,7 @@
   "produk.adjustNotEnough": "Stok tidak cukup (sisa {count}).",
   "produk.adjustSame": "Stok baru sama dengan stok saat ini.",
   "produk.adjustQtyInvalid": "Jumlah tidak valid.",
+  "produk.adjustConflict": "Stok berubah di perangkat lain. Periksa jumlah terbaru lalu coba lagi.",
   "produk.adjustNegativeInfo": "Stok sedang minus ({count}). Masukkan stok baru untuk opname.",
   "produk.adjustNote": "Catatan (opsional)",
   "produk.adjustNotePh": "mis. Belanja stok / Barang rusak",
@@ -259,6 +260,8 @@
   "laporan.voidYes": "Ya, batalkan",
   "laporan.voiding": "Membatalkan…",
   "laporan.voided": "Transaksi dibatalkan · stok dikembalikan",
+  "laporan.alreadyVoid": "Transaksi sudah dibatalkan sebelumnya",
+  "laporan.loading": "Memuat laporan…",
   "laporan.voidedAt": "Dibatalkan {time}",
   "laporan.voidError": "Gagal membatalkan transaksi. Coba lagi.",
 
@@ -341,7 +344,7 @@
   "pengaturan.printerModeRawbt": "RawBT",
   "pengaturan.printerRawbtTitle": "Cetak lewat RawBT (Android)",
   "pengaturan.printerRawbtHint": "Khusus Android: pasang aplikasi RawBT, pasangkan printer di pengaturan Bluetooth HP, lalu pilih printer di RawBT. Tukuin mengirim struk lewat RawBT; browser tidak bisa mendeteksi apakah RawBT sudah terpasang.",
-  "pengaturan.printerRawbtSent": "Perintah tes cetak dikirim ke RawBT",
+  "pengaturan.printerRawbtSent": "Membuka RawBT…",
   "pengaturan.deleteMethodTitle": "Hapus metode {name}?",
   "pengaturan.deleteMethodText": "Metode ini tidak akan muncul di pilihan pembayaran. Transaksi lama tetap tersimpan.",
   "pengaturan.deleteConfirmYes": "Hapus",
@@ -450,5 +453,9 @@
 
   "update.ready": "Versi baru Tukuin tersedia",
   "update.action": "Perbarui",
-  "update.updating": "Memperbarui…"
+  "update.updating": "Memperbarui…",
+  "update.confirmTitle": "Perbarui sekarang?",
+  "update.confirmText": "Tukuin akan dimuat ulang. Simpan dulu transaksi yang sedang dikerjakan; keranjang yang belum dibayar akan hilang.",
+  "update.cancel": "Nanti saja",
+  "update.confirmYes": "Ya, perbarui"
 }

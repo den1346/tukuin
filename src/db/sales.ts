@@ -60,6 +60,26 @@ function saleCodePrefix(now: Date) {
   return `TRX-${yy}${mm}${dd}-`
 }
 
+async function findShortStockName(
+  usage: Map<number, number>,
+  nameById: Map<number, string>,
+): Promise<string | null> {
+  const ids = [...usage.keys()]
+  if (ids.length === 0) return null
+  const rows = await dbQuery<{ id: number; stock: number | null }>(
+    `SELECT id, stock FROM products WHERE id IN (${placeholders(ids.length)})`,
+    ids,
+  )
+  const stockById = new Map(rows.map((row) => [row.id, row.stock]))
+  for (const [id, need] of usage) {
+    const stock = stockById.get(id)
+    if (stock !== null && stock !== undefined && stock < need) {
+      return nameById.get(id) ?? ''
+    }
+  }
+  return null
+}
+
 export async function createSale(input: SaleInput): Promise<SaleResult> {
   const merged = new Map<number, number>()
   for (const item of input.items) {
@@ -179,85 +199,103 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
   const change = paid - total
 
   const prefix = saleCodePrefix(new Date())
-  const last = await dbQuery<{ code: string | null }>(
-    `SELECT MAX(code) AS code FROM transactions WHERE code LIKE ?`,
-    [`${prefix}%`],
-  )
-  const lastCode = last[0]?.code ?? null
-  const prevSeq = lastCode ? Number.parseInt(lastCode.slice(prefix.length), 10) : 0
-  const seq = (Number.isFinite(prevSeq) ? prevSeq : 0) + 1
-  const code = `${prefix}${String(seq).padStart(4, '0')}`
+  let attempt = 0
+  while (true) {
+    const last = await dbQuery<{ code: string | null }>(
+      `SELECT MAX(code) AS code FROM transactions WHERE code LIKE ?`,
+      [`${prefix}%`],
+    )
+    const lastCode = last[0]?.code ?? null
+    const prevSeq = lastCode ? Number.parseInt(lastCode.slice(prefix.length), 10) : 0
+    const seq = (Number.isFinite(prevSeq) ? prevSeq : 0) + 1
+    const code = `${prefix}${String(seq).padStart(4, '0')}`
 
-  const statements: SqlStatement[] = [
-    {
-      kind: 'run',
-      sql: `INSERT INTO transactions
-              (code, subtotal, discount_type, discount_value, discount_amount, total,
-               payment_method_id, payment_method_name, paid, change, order_label_type, order_label,
-               deductions_recorded)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      params: [
+    const statements: SqlStatement[] = [
+      {
+        kind: 'run',
+        sql: `INSERT INTO transactions
+                (code, subtotal, discount_type, discount_value, discount_amount, total,
+                 payment_method_id, payment_method_name, paid, change, order_label_type, order_label,
+                 deductions_recorded)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        params: [
+          code,
+          subtotal,
+          discountType,
+          discountValue,
+          discountAmount,
+          total,
+          input.paymentMethodId,
+          input.paymentMethodName,
+          paid,
+          change,
+          input.orderLabelType,
+          input.orderLabel,
+        ],
+      },
+    ]
+    for (const id of ids) {
+      const product = productById.get(id)!
+      const qty = merged.get(id)!
+      statements.push({
+        kind: 'run',
+        sql: `INSERT INTO transaction_items
+                (transaction_id, product_id, name, type, price, cost, qty, subtotal)
+              VALUES ((SELECT MAX(id) FROM transactions), ?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          product.id,
+          itemNameById.get(id) ?? product.name,
+          product.type,
+          product.price,
+          product.cost,
+          qty,
+          product.price * qty,
+        ],
+      })
+    }
+    for (const [productId, amount] of usage) {
+      statements.push({
+        kind: 'run',
+        sql: `INSERT INTO transaction_deductions (transaction_id, product_id, qty)
+              VALUES ((SELECT MAX(id) FROM transactions), ?, ?)`,
+        params: [productId, amount],
+      })
+      statements.push({
+        kind: 'run',
+        sql: `UPDATE products
+                 SET stock = stock - ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               WHERE id = ? AND stock IS NOT NULL`,
+        params: [amount, productId],
+      })
+    }
+
+    try {
+      const results = await dbTx(statements)
+      const first = results[0]
+      if (!first || Array.isArray(first)) throw new Error('Missing insert result')
+      return {
+        ok: true,
+        id: first.lastInsertRowid,
         code,
         subtotal,
-        discountType,
-        discountValue,
         discountAmount,
         total,
-        input.paymentMethodId,
-        input.paymentMethodName,
-        paid,
         change,
-        input.orderLabelType,
-        input.orderLabel,
-      ],
-    },
-  ]
-  for (const id of ids) {
-    const product = productById.get(id)!
-    const qty = merged.get(id)!
-    statements.push({
-      kind: 'run',
-      sql: `INSERT INTO transaction_items
-              (transaction_id, product_id, name, type, price, cost, qty, subtotal)
-            VALUES ((SELECT MAX(id) FROM transactions), ?, ?, ?, ?, ?, ?, ?)`,
-      params: [
-        product.id,
-        itemNameById.get(id) ?? product.name,
-        product.type,
-        product.price,
-        product.cost,
-        qty,
-        product.price * qty,
-      ],
-    })
-  }
-  for (const [productId, amount] of usage) {
-    statements.push({
-      kind: 'run',
-      sql: `INSERT INTO transaction_deductions (transaction_id, product_id, qty)
-            VALUES ((SELECT MAX(id) FROM transactions), ?, ?)`,
-      params: [productId, amount],
-    })
-    statements.push({
-      kind: 'run',
-      sql: `UPDATE products
-               SET stock = stock - ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             WHERE id = ? AND stock IS NOT NULL`,
-      params: [amount, productId],
-    })
-  }
-
-  const results = await dbTx(statements)
-  const first = results[0]
-  if (!first || Array.isArray(first)) throw new Error('Missing insert result')
-  return {
-    ok: true,
-    id: first.lastInsertRowid,
-    code,
-    subtotal,
-    discountAmount,
-    total,
-    change,
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (/UNIQUE constraint failed: transactions\.code/i.test(message) && attempt < 4) {
+        attempt += 1
+        continue
+      }
+      if (/CHECK constraint failed/i.test(message)) {
+        const shortName = await findShortStockName(usage, nameById)
+        if (shortName !== null) {
+          return { ok: false, code: 'insufficient_stock', detail: shortName }
+        }
+      }
+      throw error
+    }
   }
 }
 
@@ -447,8 +485,9 @@ export async function voidSale(id: number): Promise<VoidResult> {
         kind: 'run',
         sql: `UPDATE products
                  SET stock = stock + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-               WHERE id = ? AND stock IS NOT NULL`,
-        params: [row.qty, row.productId],
+               WHERE id = ? AND stock IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM transactions WHERE id = ? AND status = 'paid')`,
+        params: [row.qty, row.productId, id],
       })
     }
   } else {
@@ -533,8 +572,9 @@ export async function voidSale(id: number): Promise<VoidResult> {
         kind: 'run',
         sql: `UPDATE products
                  SET stock = stock + ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-               WHERE id = ? AND stock IS NOT NULL`,
-        params: [amount, productId],
+               WHERE id = ? AND stock IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM transactions WHERE id = ? AND status = 'paid')`,
+        params: [amount, productId, id],
       })
     }
   }
@@ -546,6 +586,12 @@ export async function voidSale(id: number): Promise<VoidResult> {
            WHERE id = ? AND status = 'paid'`,
     params: [id],
   })
-  await dbTx(statements)
-  return { ok: true }
+  const results = await dbTx(statements)
+  const flip = results[results.length - 1]
+  if (flip && !Array.isArray(flip) && flip.changes > 0) return { ok: true }
+  const remaining = await dbQuery<{ id: number }>(
+    `SELECT id FROM transactions WHERE id = ?`,
+    [id],
+  )
+  return remaining.length > 0 ? { ok: false, code: 'already_void' } : { ok: false, code: 'not_found' }
 }

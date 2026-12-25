@@ -154,21 +154,31 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
 
   let categoryId: number | null = null
   if (categoryName) {
-    const existing = await dbQuery<{ id: number }>(
-      `SELECT id FROM categories WHERE lower(name) = lower(?) LIMIT 1`,
-      [categoryName],
-    )
-    if (existing.length > 0) {
-      categoryId = existing[0].id
+    const findCategory = async () => {
+      const existing = await dbQuery<{ id: number }>(
+        `SELECT id FROM categories WHERE lower(name) = lower(?) LIMIT 1`,
+        [categoryName],
+      )
+      return existing[0]?.id ?? null
+    }
+    const existingId = await findCategory()
+    if (existingId !== null) {
+      categoryId = existingId
     } else {
       const order = await dbQuery<{ next: number }>(
         `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM categories`,
       )
-      const inserted = await dbRun(`INSERT INTO categories (name, sort_order) VALUES (?, ?)`, [
-        categoryName,
-        order[0]?.next ?? 1,
-      ])
-      categoryId = inserted.lastInsertRowid
+      try {
+        const inserted = await dbRun(`INSERT INTO categories (name, sort_order) VALUES (?, ?)`, [
+          categoryName,
+          order[0]?.next ?? 1,
+        ])
+        categoryId = inserted.lastInsertRowid
+      } catch (error) {
+        const racedId = await findCategory()
+        if (racedId === null) throw error
+        categoryId = racedId
+      }
     }
   }
 

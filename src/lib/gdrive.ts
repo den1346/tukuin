@@ -84,6 +84,13 @@ let gisLoader: Promise<boolean> | null = null
 let tokenQueue: Promise<unknown> = Promise.resolve()
 let backupInFlight: Promise<DriveBackupOutcome> | null = null
 let autoAttempted = false
+const BACKUP_LOCK = 'tukuin-drive-backup'
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === DRIVE_META_KEY || event.key === null) emitDriveChange()
+  })
+}
 
 export function readDriveMeta(): DriveMeta | null {
   try {
@@ -379,7 +386,17 @@ async function runBackup(mode: 'manual' | 'auto'): Promise<DriveBackupOutcome> {
 
 export function driveBackupNow(mode: 'manual' | 'auto' = 'manual'): Promise<DriveBackupOutcome> {
   if (backupInFlight) return backupInFlight
-  const task = runBackup(mode).finally(() => {
+  const run = async (): Promise<DriveBackupOutcome> => {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+    if (!locks) return runBackup(mode)
+    const outcome = await locks.request(
+      BACKUP_LOCK,
+      { ifAvailable: true },
+      async (lock) => (lock ? runBackup(mode) : null),
+    )
+    return outcome ?? { ok: false, code: 'failed' }
+  }
+  const task = run().finally(() => {
     backupInFlight = null
   })
   backupInFlight = task

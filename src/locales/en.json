@@ -103,7 +103,7 @@
   "kasir.printReceipt": "Print receipt",
   "kasir.printing": "Printing…",
   "kasir.printSent": "Receipt sent to printer",
-  "kasir.printSentRawbt": "Receipt sent to RawBT",
+  "kasir.printSentRawbt": "Opening RawBT…",
   "kasir.backupReminder": "Time to back up your data",
   "kasir.backupReminderSub": "Tap to save a copy of your data",
 
@@ -181,6 +181,7 @@
   "produk.adjustNotEnough": "Not enough stock ({count} left).",
   "produk.adjustSame": "New stock is the same as the current stock.",
   "produk.adjustQtyInvalid": "Invalid amount.",
+  "produk.adjustConflict": "Stock changed on another device. Check the latest amount and try again.",
   "produk.adjustNegativeInfo": "Stock is negative ({count}). Enter the new stock for a stock-take.",
   "produk.adjustNote": "Note (optional)",
   "produk.adjustNotePh": "e.g. Restock / Damaged goods",
@@ -259,6 +260,8 @@
   "laporan.voidYes": "Yes, void it",
   "laporan.voiding": "Voiding…",
   "laporan.voided": "Transaction voided · stock restored",
+  "laporan.alreadyVoid": "Transaction was already voided",
+  "laporan.loading": "Loading report…",
   "laporan.voidedAt": "Voided {time}",
   "laporan.voidError": "Couldn't void the transaction. Try again.",
 
@@ -341,7 +344,7 @@
   "pengaturan.printerModeRawbt": "RawBT",
   "pengaturan.printerRawbtTitle": "Print via RawBT (Android)",
   "pengaturan.printerRawbtHint": "Android only: install the RawBT app, pair the printer in your phone's Bluetooth settings, then choose the printer inside RawBT. Tukuin sends receipts through RawBT; the browser can't detect whether RawBT is installed.",
-  "pengaturan.printerRawbtSent": "Test print command sent to RawBT",
+  "pengaturan.printerRawbtSent": "Opening RawBT…",
   "pengaturan.deleteMethodTitle": "Delete {name}?",
   "pengaturan.deleteMethodText": "This method will no longer appear at checkout. Past transactions are kept.",
   "pengaturan.deleteConfirmYes": "Delete",
@@ -450,5 +453,9 @@
 
   "update.ready": "A new version of Tukuin is available",
   "update.action": "Update",
-  "update.updating": "Updating…"
+  "update.updating": "Updating…",
+  "update.confirmTitle": "Update now?",
+  "update.confirmText": "Tukuin will reload. Finish and save any transaction in progress first; an unpaid cart will be lost.",
+  "update.cancel": "Later",
+  "update.confirmYes": "Yes, update"
 }

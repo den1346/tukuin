@@ -17,6 +17,10 @@ export function isIosDevice(
   return platform === 'MacIntel' && maxTouchPoints > 1
 }
 
+export function isAndroidDevice(userAgent: string = navigator.userAgent): boolean {
+  return /Android/i.test(userAgent)
+}
+
 export function isStandaloneMode(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean }
   if (nav.standalone === true) return true
