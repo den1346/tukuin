@@ -9,8 +9,16 @@ import {
   type TransactionDetail,
   type TransactionSummary,
 } from '../db/sales'
-import { useI18n } from '../i18n/context'
-import { discountLabel, formatDateTime, orderLabelText, paymentMethodLabel } from '../lib/receipt'
+import { loadPrinterSettings, type StoreProfile } from '../db/settings'
+import { useI18n, type TranslationKey } from '../i18n/context'
+import {
+  discountLabel,
+  formatDateTime,
+  orderLabelText,
+  paymentMethodLabel,
+  type ReceiptData,
+} from '../lib/receipt'
+import { printReceipt, printerErrorKey } from '../lib/receipt-print'
 
 const SHEET =
   'sheet-enter flex max-h-[92dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[22px] border-[1.5px] border-b-0 border-ink bg-bg'
@@ -85,12 +93,42 @@ function HistoryRow({ row, onOpen }: { row: TransactionSummary; onOpen: () => vo
   )
 }
 
+function receiptFromDetail(detail: TransactionDetail, profile: StoreProfile): ReceiptData {
+  return {
+    code: detail.code,
+    createdAt: detail.createdAt,
+    storeName: profile.name.trim() || 'Tukuin',
+    storeAddress: profile.address,
+    storeWa: profile.wa,
+    footer: profile.receiptFooter,
+    items: detail.items.map((item) => ({
+      name: item.name,
+      qty: item.qty,
+      price: item.price,
+      subtotal: item.subtotal,
+    })),
+    subtotal: detail.subtotal,
+    discountType: detail.discountType,
+    discountValue: detail.discountValue,
+    discountAmount: detail.discountAmount,
+    total: detail.total,
+    paymentMethodName: detail.paymentMethodName,
+    isCash: detail.isCash === 1,
+    paid: detail.paid,
+    change: detail.change,
+    orderLabelType: detail.orderLabelType,
+    orderLabel: detail.orderLabel,
+  }
+}
+
 function TransactionSheet({
   saleId,
+  profile,
   onClose,
   onVoided,
 }: {
   saleId: number
+  profile: StoreProfile
   onClose: () => void
   onVoided: () => void
 }) {
@@ -99,6 +137,11 @@ function TransactionSheet({
   const [missing, setMissing] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [voiding, setVoiding] = useState(false)
+  const [reprinting, setReprinting] = useState(false)
+  const [printNote, setPrintNote] = useState<{
+    kind: 'ok' | 'fail'
+    key: TranslationKey
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -126,6 +169,12 @@ function TransactionSheet({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, voiding])
 
+  useEffect(() => {
+    if (!printNote) return
+    const timer = setTimeout(() => setPrintNote(null), 2600)
+    return () => clearTimeout(timer)
+  }, [printNote])
+
   const confirmVoid = async () => {
     if (!detail || voiding) return
     setVoiding(true)
@@ -144,6 +193,26 @@ function TransactionSheet({
       setError(t('laporan.voidError'))
     }
     setVoiding(false)
+  }
+
+  const handleReprint = async () => {
+    if (!detail || detail.status === 'void' || reprinting) return
+    setReprinting(true)
+    setPrintNote(null)
+    try {
+      const printer = await loadPrinterSettings()
+      const result = await printReceipt(receiptFromDetail(detail, profile), {
+        printer,
+        locale,
+        format,
+        t,
+      })
+      setPrintNote({ kind: 'ok', key: result.noteKey })
+    } catch (printError) {
+      setPrintNote({ kind: 'fail', key: printerErrorKey(printError) })
+    } finally {
+      setReprinting(false)
+    }
   }
 
   const isVoid = detail?.status === 'void'
@@ -296,6 +365,16 @@ function TransactionSheet({
 
         {detail && !isVoid && (
           <div className={`${SHEET_FOOTER} space-y-2`}>
+            {printNote && (
+              <p
+                role="status"
+                className={`text-center text-[11.5px] font-semibold ${
+                  printNote.kind === 'ok' ? 'text-primary' : 'text-danger'
+                }`}
+              >
+                {t(printNote.key)}
+              </p>
+            )}
             {error && (
               <p
                 role="alert"
@@ -329,16 +408,28 @@ function TransactionSheet({
                 </div>
               </>
             ) : (
-              <Button
-                variant="ghost"
-                icon="trash"
-                onClick={() => {
-                  setConfirming(true)
-                  setError(null)
-                }}
-              >
-                {t('laporan.voidAction')}
-              </Button>
+              <>
+                <Button
+                  icon="printer"
+                  disabled={reprinting}
+                  onClick={() => {
+                    void handleReprint()
+                  }}
+                >
+                  {reprinting ? t('kasir.printing') : t('laporan.reprintAction')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  icon="trash"
+                  onClick={() => {
+                    setConfirming(true)
+                    setError(null)
+                    setPrintNote(null)
+                  }}
+                >
+                  {t('laporan.voidAction')}
+                </Button>
+              </>
             )}
           </div>
         )}
@@ -347,7 +438,7 @@ function TransactionSheet({
   )
 }
 
-export function LaporanScreen() {
+export function LaporanScreen({ profile }: { profile: StoreProfile }) {
   const { format, locale, t } = useI18n()
   const [todayStart, setTodayStart] = useState(() => startOfDay(new Date()).getTime())
   const [day, setDay] = useState(() => startOfDay(new Date()))
@@ -557,6 +648,7 @@ export function LaporanScreen() {
       {selectedId !== null && (
         <TransactionSheet
           saleId={selectedId}
+          profile={profile}
           onClose={() => setSelectedId(null)}
           onVoided={() => {
             setReloadKey((key) => key + 1)

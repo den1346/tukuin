@@ -251,6 +251,7 @@
   "laporan.detailTitle": "Transaction detail",
   "laporan.detailMissing": "Transaction not found.",
   "laporan.paidBanner": "Payment complete",
+  "laporan.reprintAction": "Reprint receipt",
   "laporan.voidAction": "Void transaction",
   "laporan.voidConfirmTitle": "Void this transaction?",
   "laporan.voidConfirmText": "Product stock will be restored, including combo components. Voided transactions are excluded from reports.",

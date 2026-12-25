@@ -19,9 +19,9 @@
 - **Sesuaikan stok** — tombol cepat per produk untuk **Tambah**, **Kurangi**, atau **Set (opname)** dengan catatan opsional dan riwayat penyesuaian; stok berubah tanpa mengubah omzet atau laba.
 - **Scan barcode** — kamera HP lewat `BarcodeDetector`, dengan fallback `zxing-wasm` yang di-bundle lokal (tanpa CDN).
 - **Pembayaran** — Tunai dengan hitung kembalian + metode lain yang bisa ditambah di Pengaturan (QRIS, Transfer, dll; tanpa kembalian).
-- **Struk** — tampil di layar, bagikan lewat WhatsApp, salin teks, atau cetak ke printer termal Bluetooth (ESC/POS) dari layar struk.
-- **Printer termal** — pilih lebar kertas 58 mm atau 80 mm dan metode cetak di Pengaturan → Toko → Printer: **Bluetooth (BLE)** bawaan (pilih printer BLE + tes cetak; butuh Web Bluetooth di Chrome/Edge Android, iPhone/iPad belum didukung) atau **RawBT** untuk Android (lewat aplikasi RawBT, termasuk printer Bluetooth Classic/SPP). Tombol **Cetak struk** muncul di layar struk setelah pembayaran; status cetak tampil tanpa menutup struk. Tidak ada cetak otomatis atau cetak ulang dari riwayat. Lihat [panduan dan checklist uji fisik](#mencetak-struk-printer-bluetooth).
-- **Laporan harian** — omzet, laba kotor (dari harga modal), jumlah transaksi, item terjual, produk terlaris, breakdown metode bayar, riwayat transaksi, dan pembatalan (void) yang mengembalikan stok.
+- **Struk** — tampil di layar, bagikan lewat WhatsApp, salin teks, atau cetak ke printer termal Bluetooth (ESC/POS) dari layar struk; transaksi yang sudah dibayar bisa dicetak ulang dari detail riwayat.
+- **Printer termal** — pilih lebar kertas 58 mm atau 80 mm dan metode cetak di Pengaturan → Toko → Printer: **Bluetooth (BLE)** bawaan (pilih printer BLE + tes cetak; butuh Web Bluetooth di Chrome/Edge Android, iPhone/iPad belum didukung) atau **RawBT** untuk Android (lewat aplikasi RawBT, termasuk printer Bluetooth Classic/SPP). Tombol **Cetak struk** muncul di layar struk setelah pembayaran dan tombol **Cetak ulang struk** tersedia di detail riwayat transaksi yang tidak dibatalkan; status cetak tampil tanpa menutup layar. Tidak ada cetak otomatis. Lihat [panduan dan checklist uji fisik](#mencetak-struk-printer-bluetooth).
+- **Laporan harian** — omzet, laba kotor (dari harga modal), jumlah transaksi, item terjual, produk terlaris, breakdown metode bayar, riwayat transaksi dengan cetak ulang struk, dan pembatalan (void) yang mengembalikan stok.
 - **Kunci layar** — geser untuk membuka setiap kali aplikasi dibuka atau setelah data dipulihkan; tombol **Kunci sekarang** tersedia di Pengaturan → Aplikasi. Ini hanya penghalang layar, bukan PIN atau enkripsi data.
 - **Bahasa** — Indonesia (bawaan) dan English.
 - **Format angka & mata uang** — pilih format angka Indonesia (`1.234.567,89`) atau Internasional (`1,234,567.89`) dan atur prefix mata uang (mis. `Rp`, `RM`, `$`; kosongkan untuk tanpa simbol) untuk semua harga, jumlah, stok, laporan, dan struk; tersimpan di backup. Nilai uang mendukung 2 angka desimal (sen) secara presisi: nominal bulat tampil ringkas (`Rp 12.500`), nominal bersen tampil 2 desimal (`Rp 12.500,50`), dan input harga, modal, diskon nominal, serta uang tunai mengikuti format angka aktif. Backup lama otomatis dimigrasikan saat dipulihkan.
@@ -115,7 +115,7 @@ Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 4
 **Mencetak struk penjualan**
 1. Selesaikan pembayaran sampai layar struk muncul.
 2. Ketuk **Cetak struk**. Pada mode BLE, struk dikirim ke printer yang tersimpan dan status **Struk dikirim ke printer** tampil di layar struk. Pada mode RawBT, Android membuka RawBT untuk mencetak dan status **Struk dikirim ke RawBT** tampil di layar struk tanpa menutup struk.
-3. Tombol **Salin**, **WhatsApp**, dan **Selesai** tetap tersedia. Tidak ada cetak otomatis dan tidak ada cetak ulang dari riwayat transaksi.
+3. Tombol **Salin**, **WhatsApp**, dan **Selesai** tetap tersedia. Tidak ada cetak otomatis. Transaksi yang sudah dibayar bisa dicetak ulang lewat **Laporan → Riwayat transaksi → detail transaksi → Cetak ulang struk** (transaksi yang dibatalkan tidak bisa dicetak ulang).
 
 **Batasan**
 - Mode **Bluetooth (BLE)** hanya mendukung **Bluetooth Low Energy (BLE)**. Banyak printer termal murah hanya Bluetooth Classic (SPP) sehingga tidak muncul saat memilih printer; aplikasi menampilkan pesan yang menjelaskan hal ini. Web Bluetooth tersedia di **Chrome/Edge di Android** (dan Chromium desktop); **iPhone/iPad belum mendukung Web Bluetooth**.
@@ -133,7 +133,7 @@ Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 4
 - [ ] Pilih lagi di layar struk setelah menyalakan ulang printer: koneksi ke printer tersimpan berjalan tanpa memilih ulang; kalau gagal, pesan kesalahan ramah muncul dan struk tetap bisa disalin/dibagikan.
 - [ ] Matikan printer lalu ketuk **Cetak struk**: muncul pesan gagal terhubung, bukan layar macet; struk tetap di layar.
 - [ ] Coba printer SPP-only: muncul pesan ketidakcocokan BLE/ESC/POS, bukan error teknis.
-- [ ] Tidak ada cetak otomatis setelah pembayaran dan tidak ada tombol cetak di riwayat transaksi.
+- [ ] Tidak ada cetak otomatis setelah pembayaran; detail transaksi yang sudah dibayar menampilkan **Cetak ulang struk** dan berhasil mencetak ulang, sedangkan transaksi yang dibatalkan tidak menampilkan tombol cetak.
 
 **Checklist uji fisik 58 mm dan 80 mm — RawBT (Android)** (ulangi untuk tiap lebar kertas):
 - [ ] Pasang RawBT, pasangkan printer di pengaturan Bluetooth HP, lalu di Tukuin pilih lebar yang sesuai dan metode **RawBT**.
@@ -141,7 +141,7 @@ Keduanya memakai kode ESC/POS yang sama (lebar 32 kolom untuk kertas 58 mm dan 4
 - [ ] Struk penjualan tercetak rapi dengan isi yang sama seperti mode BLE: nama toko, alamat/WA, kode & tanggal, item, diskon (kalau ada), total tebal, metode bayar, dan kembalian (kalau tunai).
 - [ ] Karakter umum (`Rp`, `×`, `—`, angka desimal) dan perintah potong kertas bekerja.
 - [ ] Jika RawBT belum terpasang atau dibatalkan, Tukuin tidak menampilkan error teknis dan struk tetap bisa disalin/dibagikan.
-- [ ] Mode RawBT tidak menampilkan tombol **Pilih printer** BLE; tidak ada cetak otomatis setelah pembayaran dan tidak ada tombol cetak di riwayat transaksi.
+- [ ] Mode RawBT tidak menampilkan tombol **Pilih printer** BLE; tidak ada cetak otomatis setelah pembayaran; detail transaksi yang sudah dibayar menampilkan **Cetak ulang struk** yang membuka RawBT, sedangkan transaksi yang dibatalkan tidak menampilkan tombol cetak.
 - [ ] Cek tampilan dan hasil cetak saat Tukuin dibuka sebagai aplikasi terpasang (PWA) di Android, bukan hanya di tab Chrome.
 
 ### Struktur proyek
@@ -181,9 +181,9 @@ Issue dan pull request dipersilakan. Sebelum mengirim PR, jalankan `npm run lint
 - Stock adjustment: a quick button per product to **Add**, **Reduce**, or **Set (opname)** with an optional note and adjustment history; stock changes without touching revenue or profit.
 - Barcode scanning via `BarcodeDetector` with a locally bundled `zxing-wasm` fallback.
 - Cash payments with change calculation plus custom non-cash methods (QRIS, transfer, …) configured in Settings.
-- Receipts on screen, share via WhatsApp, copy as text, or print to a Bluetooth thermal printer (ESC/POS) from the receipt screen.
-- Thermal printer: choose 58 mm or 80 mm paper width and a print method in Settings → Store → Printer: **Bluetooth (BLE)** (default; choose a BLE printer + test print; needs Web Bluetooth on Chrome/Edge Android, iPhone/iPad isn't supported yet) or **RawBT** on Android (through the RawBT app, including Bluetooth Classic/SPP printers). A **Print receipt** button appears on the receipt screen after checkout; print status shows without closing the receipt. There is no auto-print or reprint from history. See the [setup guide and physical test checklist](#printing-receipts-bluetooth-printer).
-- Daily reports: revenue, gross profit, transaction count, items sold, best sellers, payment breakdown, transaction history, and void with stock restore.
+- Receipts on screen, share via WhatsApp, copy as text, or print to a Bluetooth thermal printer (ESC/POS) from the receipt screen; paid transactions can be reprinted from the transaction detail in history.
+- Thermal printer: choose 58 mm or 80 mm paper width and a print method in Settings → Store → Printer: **Bluetooth (BLE)** (default; choose a BLE printer + test print; needs Web Bluetooth on Chrome/Edge Android, iPhone/iPad isn't supported yet) or **RawBT** on Android (through the RawBT app, including Bluetooth Classic/SPP printers). A **Print receipt** button appears on the receipt screen after checkout and a **Reprint receipt** button appears in the detail of a non-voided transaction from history; print status shows without closing the screen. There is no auto-print. See the [setup guide and physical test checklist](#printing-receipts-bluetooth-printer).
+- Daily reports: revenue, gross profit, transaction count, items sold, best sellers, payment breakdown, transaction history with receipt reprint, and void with stock restore.
 - Slide to unlock every time the app opens or after data is restored; a **Lock now** button is available in Settings → App. This is only a screen barrier, not a PIN or data encryption.
 - Indonesian (default) and English.
 - Number format & currency: choose Indonesian (`1.234.567,89`) or International (`1,234,567.89`) number formatting and set a currency prefix (e.g. `Rp`, `RM`, `$`; leave empty for no symbol) across prices, quantities, stock, reports, and receipts; stored in backups. Money supports 2 decimal places with integer-cent math: whole amounts display compactly (`Rp 12.500`), fractional amounts show 2 decimals (`Rp 12.500,50`), and price, cost, nominal discount, and cash inputs follow the active number format. Older backups migrate automatically when restored.
@@ -261,7 +261,7 @@ Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 
 **Printing a sales receipt**
 1. Complete payment until the receipt screen appears.
 2. Tap **Print receipt**. In BLE mode, the receipt goes to the saved printer and **Receipt sent to printer** appears on the receipt screen. In RawBT mode, Android opens RawBT to print and **Receipt sent to RawBT** appears on the receipt screen without closing it.
-3. **Copy**, **WhatsApp**, and **Done** remain available. There is no automatic printing and no reprint from transaction history.
+3. **Copy**, **WhatsApp**, and **Done** remain available. There is no automatic printing. Paid transactions can be reprinted via **Reports → Transaction history → transaction detail → Reprint receipt** (voided transactions can't be reprinted).
 
 **Limitations**
 - **Bluetooth (BLE)** mode supports **Bluetooth Low Energy (BLE)** only. Many inexpensive thermal printers are Bluetooth Classic (SPP) only and won't appear in the chooser; the app shows a message explaining this. Web Bluetooth is available in **Chrome/Edge on Android** (and Chromium desktop); **iPhone/iPad doesn't support Web Bluetooth yet**.
@@ -279,7 +279,7 @@ Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 
 - [ ] Print again from the receipt screen after power-cycling the printer: the saved printer reconnects without choosing again; if it fails, a friendly error appears and the receipt can still be copied/shared.
 - [ ] Turn the printer off and tap **Print receipt**: a connection-failure message appears instead of a frozen screen; the receipt stays on screen.
 - [ ] Try an SPP-only printer: a BLE/ESC/POS incompatibility message appears, not a technical error.
-- [ ] No automatic print after checkout and no print button in transaction history.
+- [ ] No automatic print after checkout; a paid transaction's detail shows **Reprint receipt** and prints again successfully, while a voided transaction doesn't show the print button.
 
 **Physical test checklist for 58 mm and 80 mm — RawBT (Android)** (repeat for each paper width):
 - [ ] Install RawBT, pair the printer in Android Bluetooth settings, then choose the matching width and **RawBT** method in Tukuin.
@@ -287,7 +287,7 @@ Both use the same ESC/POS output (32 columns for 58 mm paper and 42 columns for 
 - [ ] A sales receipt prints neatly with the same content as BLE mode: store name, address/WA, code & date, items, discount (if any), bold total, payment method, and change (for cash).
 - [ ] Common characters (`Rp`, `×`, `—`, decimal amounts) and the cut command work.
 - [ ] If RawBT isn't installed or is cancelled, Tukuin shows no technical error and the receipt can still be copied/shared.
-- [ ] RawBT mode doesn't show the BLE **Choose printer** button; there is no automatic print after checkout and no print button in transaction history.
+- [ ] RawBT mode doesn't show the BLE **Choose printer** button; there is no automatic print after checkout; a paid transaction's detail shows **Reprint receipt** which opens RawBT, while a voided transaction doesn't show the print button.
 - [ ] Check display and print output when Tukuin is opened as an installed app (PWA) on Android, not only in a Chrome tab.
 
 ### License

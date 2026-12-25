@@ -254,7 +254,7 @@ function App() {
       <main className="relative min-h-0 flex-1">
         {tab === 'kasir' && <KasirScreen profile={boot.setup.profile} onOpenBackup={openBackup} />}
         {tab === 'produk' && <ProdukScreen />}
-        {tab === 'laporan' && <LaporanScreen />}
+        {tab === 'laporan' && <LaporanScreen profile={boot.setup.profile} />}
         {tab === 'pengaturan' && (
           <PengaturanScreen
             db={db}

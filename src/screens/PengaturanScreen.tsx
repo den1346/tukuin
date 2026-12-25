@@ -35,13 +35,9 @@ import {
   type SetupState,
   type StoreProfile,
 } from '../db/settings'
-import {
-  isBluetoothPrinterSupported,
-  pickBluetoothPrinter,
-  printWithSavedOrChooser,
-  PrinterError,
-} from '../lib/bluetooth-printer'
+import { isBluetoothPrinterSupported, pickBluetoothPrinter, printWithSavedOrChooser } from '../lib/bluetooth-printer'
 import { buildTestPrintEscPos } from '../lib/escpos'
+import { printerErrorKey } from '../lib/receipt-print'
 import { openRawbtPrint } from '../lib/rawbt-printer'
 import { useI18n, type TranslationKey } from '../i18n/context'
 import {
@@ -64,16 +60,6 @@ const SHEET_FOOTER =
   'flex-none border-t-[1.5px] border-ink bg-bg px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]'
 const INPUT_CLASS =
   'h-[46px] w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3 text-[16px] font-medium text-ink placeholder:font-normal placeholder:text-muted/70'
-
-function printerErrorKey(error: unknown): TranslationKey {
-  const code = error instanceof PrinterError ? error.code : null
-  if (code === 'unsupported') return 'printer.unsupported'
-  if (code === 'cancelled') return 'printer.cancelled'
-  if (code === 'not_compatible') return 'printer.sppOnly'
-  if (code === 'connect_failed') return 'printer.connectFailed'
-  if (code === 'write_failed') return 'printer.writeFailed'
-  return 'printer.genericError'
-}
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (

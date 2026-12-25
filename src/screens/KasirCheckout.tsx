@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Button, Chip, IconButton } from '../components/ui'
 import { dbQuery } from '../db/client'
-import { loadPrinterSettings, savePrinterDevice, type PrinterSettings } from '../db/settings'
+import { loadPrinterSettings, type PrinterSettings } from '../db/settings'
 import { useI18n, type TranslationKey } from '../i18n/context'
-import { printWithSavedOrChooser, PrinterError } from '../lib/bluetooth-printer'
-import { buildReceiptEscPos } from '../lib/escpos'
-import { openRawbtPrint } from '../lib/rawbt-printer'
+import { printReceipt, printerErrorKey } from '../lib/receipt-print'
 import {
   buildReceiptText,
   discountLabel,
@@ -35,16 +33,6 @@ const SHEET_FOOTER =
   'flex-none border-t-[1.5px] border-ink bg-bg px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]'
 const GHOST_LINK =
   'inline-flex h-[46px] w-full items-center justify-center gap-2 rounded-[16px] border-[1.5px] border-ink bg-surface px-3 text-[13px] font-bold whitespace-nowrap text-ink shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none'
-
-function printErrorKey(error: unknown): TranslationKey {
-  const code = error instanceof PrinterError ? error.code : null
-  if (code === 'unsupported') return 'printer.unsupported'
-  if (code === 'cancelled') return 'printer.cancelled'
-  if (code === 'not_compatible') return 'printer.sppOnly'
-  if (code === 'connect_failed') return 'printer.connectFailed'
-  if (code === 'write_failed') return 'printer.writeFailed'
-  return 'printer.genericError'
-}
 
 function cashSuggestions(total: number) {
   if (total <= 0) return []
@@ -361,32 +349,14 @@ export function ReceiptSheet({
     setPrinting(true)
     setPrintNote(null)
     try {
-      const bytes = buildReceiptEscPos(receipt, {
-        width: printer.paperWidth,
-        locale,
-        format,
-        t,
-      })
-      if (printer.mode === 'rawbt') {
-        openRawbtPrint(bytes)
-        setPrintNote({ kind: 'ok', key: 'kasir.printSentRawbt' })
-        return
+      const result = await printReceipt(receipt, { printer, locale, format, t })
+      if (result.device) {
+        const { id, name } = result.device
+        setPrinter((prev) => ({ ...prev, deviceId: id, deviceName: name }))
       }
-      const info = await printWithSavedOrChooser(bytes, {
-        deviceId: printer.deviceId,
-        deviceName: printer.deviceName,
-      })
-      if (info.id !== printer.deviceId || info.name !== printer.deviceName) {
-        try {
-          await savePrinterDevice({ id: info.id, name: info.name })
-          setPrinter((prev) => ({ ...prev, deviceId: info.id, deviceName: info.name }))
-        } catch {
-          // printing succeeded; saving the chosen printer is best-effort
-        }
-      }
-      setPrintNote({ kind: 'ok', key: 'kasir.printSent' })
+      setPrintNote({ kind: 'ok', key: result.noteKey })
     } catch (error) {
-      setPrintNote({ kind: 'fail', key: printErrorKey(error) })
+      setPrintNote({ kind: 'fail', key: printerErrorKey(error) })
     } finally {
       setPrinting(false)
     }

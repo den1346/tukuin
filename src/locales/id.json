@@ -251,6 +251,7 @@
   "laporan.detailTitle": "Detail transaksi",
   "laporan.detailMissing": "Transaksi tidak ditemukan.",
   "laporan.paidBanner": "Pembayaran selesai",
+  "laporan.reprintAction": "Cetak ulang struk",
   "laporan.voidAction": "Batalkan transaksi",
   "laporan.voidConfirmTitle": "Batalkan transaksi ini?",
   "laporan.voidConfirmText": "Stok produk akan dikembalikan, termasuk komponen combo. Transaksi yang dibatalkan tidak dihitung di laporan.",
