@@ -5,7 +5,7 @@ import {
   PrinterError,
   type PrinterDeviceInfo,
 } from './bluetooth-printer'
-import { buildReceiptEscPos } from './escpos'
+import { buildOrderEscPos, buildReceiptEscPos, type OrderTicketData } from './escpos'
 import type { Formatter } from './format'
 import { isAndroidDevice } from './platform'
 import { openRawbtPrint } from './rawbt-printer'
@@ -23,17 +23,11 @@ export function printerErrorKey(error: unknown): TranslationKey {
   return 'printer.genericError'
 }
 
-export async function printReceipt(
-  receipt: ReceiptData,
-  options: { printer: PrinterSettings; locale: string; format: Formatter; t: Translate },
+async function sendEscPos(
+  bytes: Uint8Array,
+  printer: PrinterSettings,
+  bleSuccessKey: TranslationKey,
 ): Promise<{ noteKey: TranslationKey; device: PrinterDeviceInfo | null }> {
-  const { printer, locale, format, t } = options
-  const bytes = buildReceiptEscPos(receipt, {
-    width: printer.paperWidth,
-    locale,
-    format,
-    t,
-  })
   if (printer.mode === 'rawbt' && isAndroidDevice()) {
     openRawbtPrint(bytes)
     return { noteKey: 'kasir.printSentRawbt', device: null }
@@ -50,5 +44,32 @@ export async function printReceipt(
       // printing succeeded; saving the chosen printer is best-effort
     }
   }
-  return { noteKey: 'kasir.printSent', device: changed ? info : null }
+  return { noteKey: bleSuccessKey, device: changed ? info : null }
+}
+
+export async function printReceipt(
+  receipt: ReceiptData,
+  options: { printer: PrinterSettings; locale: string; format: Formatter; t: Translate },
+): Promise<{ noteKey: TranslationKey; device: PrinterDeviceInfo | null }> {
+  const { printer, locale, format, t } = options
+  const bytes = buildReceiptEscPos(receipt, {
+    width: printer.paperWidth,
+    locale,
+    format,
+    t,
+  })
+  return sendEscPos(bytes, printer, 'kasir.printSent')
+}
+
+export async function printOrderTicket(
+  order: OrderTicketData,
+  options: { printer: PrinterSettings; locale: string; t: Translate },
+): Promise<{ noteKey: TranslationKey; device: PrinterDeviceInfo | null }> {
+  const { printer, locale, t } = options
+  const bytes = buildOrderEscPos(order, {
+    width: printer.paperWidth,
+    locale,
+    t,
+  })
+  return sendEscPos(bytes, printer, 'kasir.printOrderSent')
 }

@@ -4,9 +4,15 @@ import { Icon } from '../components/Icon'
 import { Button, Chip, EmptyState, IconButton, Segmented } from '../components/ui'
 import { loadBackupStatus } from '../db/backup'
 import { dbQuery } from '../db/client'
+import {
+  deleteHeldBill,
+  listHeldBills,
+  saveHeldBill,
+  type HeldBill,
+} from '../db/held-bills'
 import { createSale, type OrderType } from '../db/sales'
-import type { StoreProfile } from '../db/settings'
-import { useI18n } from '../i18n/context'
+import { loadPrinterSettings, type StoreProfile } from '../db/settings'
+import { useI18n, type TranslationKey } from '../i18n/context'
 import { computeDiscount, type DiscountType } from '../lib/cart'
 import {
   centsToMoneyInput,
@@ -17,6 +23,7 @@ import {
 import { DRIVE_EVENT } from '../lib/gdrive'
 import { TYPE_TINT, initialOf, type ProductType } from '../lib/product'
 import { orderLabelText, type ReceiptData } from '../lib/receipt'
+import { printOrderTicket, printerErrorKey } from '../lib/receipt-print'
 import {
   availableStock,
   cartMaxQty,
@@ -65,6 +72,42 @@ type ComboPartRow = {
 }
 type Category = { id: number; name: string }
 type CartItem = { product: KasirProduct; qty: number }
+type PrintOrderOutcome = { kind: 'ok'; key: TranslationKey } | { kind: 'fail'; key: TranslationKey }
+type ResumePlan = {
+  cart: Record<number, number>
+  discountType: DiscountType
+  discountInputs: Record<DiscountType, string>
+  orderType: OrderType | null
+  orderNote: string
+  adjusted: boolean
+}
+type PendingReplace = { bill: HeldBill; plan: ResumePlan }
+
+function heldBillSummary(bill: HeldBill, byId: Map<number, KasirProduct>) {
+  let subtotal = 0
+  let rawQty = 0
+  for (const item of bill.items) {
+    rawQty += item.qty
+    const product = byId.get(item.productId)
+    if (!product) continue
+    subtotal += product.price * item.qty
+  }
+  const discountAmount = bill.discountType
+    ? computeDiscount(subtotal, bill.discountType, bill.discountValue)
+    : 0
+  return { rawQty, subtotal, total: Math.max(0, subtotal - discountAmount) }
+}
+
+function formatHeldTime(iso: string, locale: string) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
 
 const SHEET_INPUT =
   'h-10 w-full rounded-[10px] border-[1.5px] border-ink bg-surface px-3 text-[16px] font-medium text-ink placeholder:font-normal placeholder:text-muted/70'
@@ -167,6 +210,8 @@ function CartSheet({
   onOrderType,
   onOrderNote,
   onCheckout,
+  onHold,
+  onPrintOrder,
 }: {
   items: CartItem[]
   itemCount: number
@@ -187,17 +232,58 @@ function CartSheet({
   onOrderType: (type: OrderType | null) => void
   onOrderNote: (value: string) => void
   onCheckout: () => void
+  onHold: () => Promise<boolean>
+  onPrintOrder: () => Promise<PrintOrderOutcome>
 }) {
   const { format, t } = useI18n()
   const [orderOpen, setOrderOpen] = useState(false)
+  const [holding, setHolding] = useState(false)
+  const [holdError, setHoldError] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const [printNote, setPrintNote] = useState<PrintOrderOutcome | null>(null)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape' && !holding && !printing) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, holding, printing])
+
+  useEffect(() => {
+    if (!printNote) return
+    const timer = setTimeout(() => setPrintNote(null), 2600)
+    return () => clearTimeout(timer)
+  }, [printNote])
+
+  const handleHold = async () => {
+    if (holding || printing) return
+    setHolding(true)
+    setHoldError(false)
+    try {
+      const ok = await onHold()
+      if (!ok) {
+        setHolding(false)
+        setHoldError(true)
+      }
+    } catch {
+      setHolding(false)
+      setHoldError(true)
+    }
+  }
+
+  const handlePrintOrder = async () => {
+    if (printing || holding) return
+    setPrinting(true)
+    setPrintNote(null)
+    try {
+      setPrintNote(await onPrintOrder())
+    } catch {
+      setPrintNote({ kind: 'fail', key: 'printer.genericError' })
+    } finally {
+      setPrinting(false)
+    }
+  }
 
   const orderSummary = orderLabelText(orderType, orderNote, t) ?? t('kasir.orderNone')
 
@@ -209,7 +295,9 @@ function CartSheet({
   return (
     <div
       role="presentation"
-      onClick={onClose}
+      onClick={() => {
+        if (!holding && !printing) onClose()
+      }}
       className="fixed inset-0 z-40 flex items-end justify-center bg-[rgba(20,13,8,.5)]"
     >
       <div
@@ -232,7 +320,13 @@ function CartSheet({
           >
             {t('kasir.clear')}
           </button>
-          <IconButton icon="x" label={t('common.close')} size="sm" onClick={onClose} />
+          <IconButton
+            icon="x"
+            label={t('common.close')}
+            size="sm"
+            onClick={onClose}
+            disabled={holding || printing}
+          />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -392,12 +486,247 @@ function CartSheet({
           </div>
         </div>
 
-        <div className="flex-none border-t-[1.5px] border-ink bg-bg px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
-          <Button icon="wallet" onClick={onCheckout}>
+        <div className="flex-none space-y-2 border-t-[1.5px] border-ink bg-bg px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
+          {holdError && (
+            <p
+              role="alert"
+              className="rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-center text-xs font-semibold text-danger"
+            >
+              {t('kasir.holdError')}
+            </p>
+          )}
+          {printNote && (
+            <p
+              role="status"
+              className={`text-center text-[11.5px] font-semibold ${
+                printNote.kind === 'ok' ? 'text-primary' : 'text-danger'
+              }`}
+            >
+              {t(printNote.key)}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="ghost"
+              icon="receipt"
+              disabled={holding || printing}
+              onClick={() => {
+                void handleHold()
+              }}
+            >
+              {holding ? t('kasir.holdingBill') : t('kasir.holdBill')}
+            </Button>
+            <Button
+              variant="ghost"
+              icon="printer"
+              disabled={printing || holding}
+              onClick={() => {
+                void handlePrintOrder()
+              }}
+            >
+              {printing ? t('kasir.printing') : t('kasir.printOrder')}
+            </Button>
+          </div>
+          <Button icon="wallet" disabled={holding || printing} onClick={onCheckout}>
             {t('kasir.pay')} · {format.money(total)}
           </Button>
         </div>
       </div>
+    </div>
+  )
+}
+
+function HeldBillsSheet({
+  bills,
+  byId,
+  resumingId,
+  onClose,
+  onResume,
+  onDelete,
+}: {
+  bills: HeldBill[]
+  byId: Map<number, KasirProduct>
+  resumingId: number | null
+  onClose: () => void
+  onResume: (bill: HeldBill) => void
+  onDelete: (bill: HeldBill) => Promise<boolean>
+}) {
+  const { format, locale, t } = useI18n()
+  const [deleteTarget, setDeleteTarget] = useState<HeldBill | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState(false)
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || deleting) return
+      if (deleteTarget) setDeleteTarget(null)
+      else onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [deleteTarget, deleting, onClose])
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    setDeleteError(false)
+    try {
+      const ok = await onDelete(deleteTarget)
+      if (!ok) {
+        setDeleting(false)
+        setDeleteError(true)
+        return
+      }
+      setDeleting(false)
+      setDeleteTarget(null)
+    } catch {
+      setDeleting(false)
+      setDeleteError(true)
+    }
+  }
+
+  return (
+    <div
+      role="presentation"
+      onClick={() => {
+        if (!deleting) onClose()
+      }}
+      className="fixed inset-0 z-40 flex items-end justify-center bg-[rgba(20,13,8,.5)]"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('kasir.heldBillsTitle')}
+        onClick={(event) => event.stopPropagation()}
+        className="sheet-enter flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[22px] border-[1.5px] border-b-0 border-ink bg-bg"
+      >
+        <div className="flex flex-none items-center gap-2 px-4 pt-3.5 pb-2">
+          <h3 className="font-display text-[17px] font-extrabold">
+            {t('kasir.heldBillsTitle')}
+          </h3>
+          <span className="text-[11.5px] text-muted">{bills.length}</span>
+          <span className="flex-1" />
+          <IconButton
+            icon="x"
+            label={t('common.close')}
+            size="sm"
+            onClick={onClose}
+            disabled={deleting}
+          />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {bills.length === 0 ? (
+            <div className="rounded-[14px] border-[1.5px] border-dashed border-line-soft px-4 py-8 text-center text-[12px] text-muted">
+              {t('kasir.heldBillsEmpty')}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {bills.map((bill) => {
+                const summary = heldBillSummary(bill, byId)
+                const label =
+                  orderLabelText(bill.labelType, bill.label, t) ?? t('kasir.orderNone')
+                return (
+                  <div
+                    key={bill.id}
+                    className="flex items-start gap-2.5 rounded-[14px] border-[1.5px] border-ink bg-surface p-3 shadow-ghost"
+                  >
+                    <span className="grid size-[34px] flex-none place-items-center rounded-[10px] border-[1.5px] border-ink bg-icon-bg text-ink">
+                      <Icon name="receipt" className="size-[17px]" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12.5px] font-extrabold">{label}</div>
+                      <div className="mt-0.5 truncate text-[10.5px] text-muted">
+                        {formatHeldTime(bill.createdAt, locale)} ·{' '}
+                        {t('kasir.items', { count: format.count(summary.rawQty) })}
+                      </div>
+                      <div className="num mt-1 text-[13px] font-extrabold">
+                        {format.money(summary.total)}
+                      </div>
+                    </div>
+                    <div className="flex flex-none flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onResume(bill)}
+                        disabled={resumingId !== null}
+                        className="rounded-[10px] border-[1.5px] border-ink bg-primary px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap text-on-primary shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none disabled:opacity-45"
+                      >
+                        {resumingId === bill.id
+                          ? t('kasir.heldBillResuming')
+                          : t('kasir.heldBillResume')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteTarget(bill)
+                          setDeleteError(false)
+                        }}
+                        disabled={resumingId !== null}
+                        className="rounded-[10px] border-[1.5px] border-ink bg-surface px-2.5 py-1.5 text-[11px] font-bold whitespace-nowrap text-danger shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none disabled:opacity-45"
+                      >
+                        {t('kasir.heldBillDelete')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {deleteTarget && (
+        <div
+          role="presentation"
+          onClick={(event) => {
+            event.stopPropagation()
+            if (!deleting) setDeleteTarget(null)
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,13,8,.45)] px-6"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t('kasir.heldBillDeleteTitle')}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-[320px] rounded-[18px] border-[1.5px] border-ink bg-bg p-4 shadow-card"
+          >
+            <h4 className="font-display text-[16px] font-extrabold">
+              {t('kasir.heldBillDeleteTitle')}
+            </h4>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+              {t('kasir.heldBillDeleteText')}
+            </p>
+            {deleteError && (
+              <p
+                role="alert"
+                className="mt-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-[11.5px] font-semibold text-danger"
+              >
+                {t('kasir.heldBillDeleteError')}
+              </p>
+            )}
+            <div className="mt-3.5 flex gap-2.5">
+              <Button
+                variant="ghost"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+              >
+                {t('common.cancel')}
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  void confirmDelete()
+                }}
+                disabled={deleting}
+                className="h-[46px] w-full rounded-[16px] border-[1.5px] border-ink bg-danger px-4 text-[13px] font-bold text-on-primary shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none disabled:opacity-45"
+              >
+                {t('kasir.heldBillDeleteConfirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -411,7 +740,7 @@ export function KasirScreen({
   onOpenBackup: () => void
   active?: boolean
 }) {
-  const { format, t } = useI18n()
+  const { format, locale, t } = useI18n()
   const [products, setProducts] = useState<KasirProduct[] | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [query, setQuery] = useState('')
@@ -432,6 +761,12 @@ export function KasirScreen({
   const [receipt, setReceipt] = useState<ReceiptData | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [backupDue, setBackupDue] = useState(false)
+  const [heldBills, setHeldBills] = useState<HeldBill[]>([])
+  const [heldReload, setHeldReload] = useState(0)
+  const [heldBillsOpen, setHeldBillsOpen] = useState(false)
+  const [resumeBusyId, setResumeBusyId] = useState<number | null>(null)
+  const [pendingReplace, setPendingReplace] = useState<PendingReplace | null>(null)
+  const resumeBusyRef = useRef<number | null>(null)
   const wasActive = useRef(active)
 
   useEffect(() => {
@@ -455,6 +790,30 @@ export function KasirScreen({
     window.addEventListener(DRIVE_EVENT, reload)
     return () => window.removeEventListener(DRIVE_EVENT, reload)
   }, [])
+
+  useEffect(() => {
+    if (!pendingReplace) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingReplace(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pendingReplace])
+
+  useEffect(() => {
+    let cancelled = false
+    listHeldBills().then(
+      (bills) => {
+        if (!cancelled) setHeldBills(bills)
+      },
+      () => {
+        if (!cancelled) setHeldBills([])
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [heldReload, refreshKey])
 
   useEffect(() => {
     let cancelled = false
@@ -693,6 +1052,144 @@ export function KasirScreen({
     return { ok: true }
   }
 
+  const handleHoldBill = async (): Promise<boolean> => {
+    try {
+      const hasDiscount = discountAmount > 0
+      const result = await saveHeldBill({
+        items: items.map(({ product, qty }) => ({ productId: product.id, qty })),
+        labelType: orderType,
+        label: orderNote.trim() || null,
+        discountType: hasDiscount ? discountType : null,
+        discountValue: hasDiscount ? discountValue : 0,
+      })
+      if (!result.ok) return false
+      setCart({})
+      resetCartExtras()
+      setSheetOpen(false)
+      setHeldReload((key) => key + 1)
+      setToast({ text: t('kasir.heldToast') })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const handlePrintOrder = async (): Promise<PrintOrderOutcome> => {
+    try {
+      const printer = await loadPrinterSettings()
+      const sent = await printOrderTicket(
+        {
+          storeName,
+          createdAt: new Date().toISOString(),
+          orderLabelType: orderType,
+          orderLabel: orderNote.trim() || null,
+          items: items.map(({ product, qty }) => ({
+            name: itemNameWithUnit(product.name, product.units),
+            qty,
+          })),
+        },
+        { printer, locale, t },
+      )
+      return { kind: 'ok', key: sent.noteKey }
+    } catch (error) {
+      return { kind: 'fail', key: printerErrorKey(error) }
+    }
+  }
+
+  const buildResumePlan = (bill: HeldBill): ResumePlan | null => {
+    const nextCart: Record<number, number> = {}
+    let adjusted = false
+    for (const item of bill.items) {
+      const product = byId.get(item.productId)
+      if (!product) {
+        adjusted = true
+        continue
+      }
+      const limit = cartMaxQty(product, nextCart, byId)
+      if (limit <= 0) {
+        adjusted = true
+        continue
+      }
+      const wanted = Math.max(1, Math.floor(item.qty))
+      const qty = Math.min(wanted, limit)
+      if (qty < wanted) adjusted = true
+      nextCart[product.id] = qty
+    }
+    if (Object.keys(nextCart).length === 0) return null
+
+    let discountType: DiscountType = 'nominal'
+    const discountInputs: Record<DiscountType, string> = { nominal: '', persen: '' }
+    if (bill.discountType && bill.discountValue > 0) {
+      discountType = bill.discountType
+      if (discountType === 'persen') {
+        const percent = Math.min(100, Math.max(0, Math.floor(bill.discountValue)))
+        if (percent > 0) discountInputs.persen = String(percent)
+      } else {
+        discountInputs.nominal = centsToMoneyInput(bill.discountValue)
+      }
+    }
+    return {
+      cart: nextCart,
+      discountType,
+      discountInputs,
+      orderType: bill.labelType,
+      orderNote: bill.label ?? '',
+      adjusted,
+    }
+  }
+
+  const finishResume = async (bill: HeldBill, plan: ResumePlan) => {
+    if (resumeBusyRef.current !== null) return
+    resumeBusyRef.current = bill.id
+    setResumeBusyId(bill.id)
+    try {
+      const deleted = await deleteHeldBill(bill.id)
+      if (!deleted) throw new Error('held bill missing')
+      setCart(plan.cart)
+      setDiscountType(plan.discountType)
+      setDiscountInputs(plan.discountInputs)
+      setOrderType(plan.orderType)
+      setOrderNote(plan.orderNote)
+      setHeldBillsOpen(false)
+      setSheetOpen(true)
+      setHeldReload((key) => key + 1)
+      setToast({
+        text: t(plan.adjusted ? 'kasir.heldBillResumeAdjusted' : 'kasir.heldBillResumed'),
+      })
+    } catch {
+      setToast({ text: t('kasir.heldBillResumeError') })
+    } finally {
+      resumeBusyRef.current = null
+      setResumeBusyId(null)
+    }
+  }
+
+  const requestResume = (bill: HeldBill) => {
+    if (resumeBusyRef.current !== null) return
+    const plan = buildResumePlan(bill)
+    if (!plan) {
+      setToast({ text: t('kasir.heldBillUnavailable') })
+      return
+    }
+    if (items.length > 0) {
+      setPendingReplace({ bill, plan })
+      return
+    }
+    void finishResume(bill, plan)
+  }
+
+  const handleDeleteHeldBill = async (bill: HeldBill): Promise<boolean> => {
+    try {
+      const deleted = await deleteHeldBill(bill.id)
+      if (!deleted) return false
+      setHeldReload((key) => key + 1)
+      setToast({ text: t('kasir.heldBillDeleted') })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   const handleScan = (raw: string): ScanResult => {
     const code = raw.trim()
     const lower = code.toLowerCase()
@@ -768,6 +1265,29 @@ export function KasirScreen({
                 </span>
                 <span className="block truncate text-[11px] text-ink/75">
                   {t('kasir.backupReminderSub')}
+                </span>
+              </span>
+              <Icon name="chev" className="size-4 flex-none" />
+            </button>
+          </div>
+        )}
+
+        {heldBills.length > 0 && (
+          <div className="px-4 pb-3">
+            <button
+              type="button"
+              onClick={() => setHeldBillsOpen(true)}
+              className="flex w-full items-center gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2.5 text-left text-ink shadow-card transition-transform active:translate-x-px active:translate-y-px active:shadow-none"
+            >
+              <span className="grid size-8 flex-none place-items-center rounded-[9px] border-[1.5px] border-ink bg-surface text-ink">
+                <Icon name="receipt" className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-bold">
+                  {t('kasir.heldBillsBar')} · {format.count(heldBills.length)}
+                </span>
+                <span className="block truncate text-[11px] text-ink/75">
+                  {t('kasir.heldBillsBarSub')}
                 </span>
               </span>
               <Icon name="chev" className="size-4 flex-none" />
@@ -873,7 +1393,61 @@ export function KasirScreen({
             setSheetOpen(false)
             setPayOpen(true)
           }}
+          onHold={handleHoldBill}
+          onPrintOrder={handlePrintOrder}
         />
+      )}
+
+      {heldBillsOpen && (
+        <HeldBillsSheet
+          bills={heldBills}
+          byId={byId}
+          resumingId={resumeBusyId}
+          onClose={() => {
+            if (!pendingReplace) setHeldBillsOpen(false)
+          }}
+          onResume={requestResume}
+          onDelete={handleDeleteHeldBill}
+        />
+      )}
+
+      {pendingReplace && (
+        <div
+          role="presentation"
+          onClick={() => setPendingReplace(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,13,8,.45)] px-6"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t('kasir.heldBillReplaceTitle')}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-[320px] rounded-[18px] border-[1.5px] border-ink bg-bg p-4 shadow-card"
+          >
+            <h4 className="font-display text-[16px] font-extrabold">
+              {t('kasir.heldBillReplaceTitle')}
+            </h4>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+              {t('kasir.heldBillReplaceText')}
+            </p>
+            <div className="mt-3.5 flex gap-2.5">
+              <Button variant="ghost" onClick={() => setPendingReplace(null)}>
+                {t('common.cancel')}
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = pendingReplace
+                  setPendingReplace(null)
+                  void finishResume(pending.bill, pending.plan)
+                }}
+                className="h-[46px] w-full rounded-[16px] border-[1.5px] border-ink bg-primary px-4 text-[13px] font-bold text-on-primary shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none"
+              >
+                {t('kasir.heldBillReplaceConfirm')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {payOpen && items.length > 0 && (
@@ -890,7 +1464,9 @@ export function KasirScreen({
         <div
           role="status"
           aria-live="polite"
-          className="toast-enter pointer-events-none absolute bottom-[86px] left-1/2 z-30 max-w-[86%] -translate-x-1/2 rounded-full bg-ink px-3.5 py-2.5 text-center text-[11.5px] leading-snug font-semibold text-bg"
+          className={`toast-enter pointer-events-none absolute left-1/2 z-50 max-w-[86%] -translate-x-1/2 rounded-full bg-ink px-3.5 py-2.5 text-center text-[11.5px] leading-snug font-semibold text-bg ${
+            sheetOpen || heldBillsOpen ? 'top-4' : 'bottom-[86px]'
+          }`}
         >
           {toast.text}
         </div>

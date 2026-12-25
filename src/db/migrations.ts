@@ -333,4 +333,30 @@ export const MIGRATIONS: Migration[] = [
       CREATE UNIQUE INDEX idx_categories_name_nocase ON categories (lower(name));
     `,
   },
+  {
+    version: 9,
+    sql: `
+      CREATE TABLE held_bills (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label_type TEXT
+          CHECK (label_type IS NULL OR label_type IN ('dinein', 'takeaway')),
+        label TEXT,
+        discount_type TEXT
+          CHECK (discount_type IS NULL OR discount_type IN ('nominal', 'persen')),
+        discount_value INTEGER NOT NULL DEFAULT 0 CHECK (discount_value >= 0),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      CREATE INDEX idx_held_bills_created_at ON held_bills (created_at);
+
+      CREATE TABLE held_bill_items (
+        bill_id INTEGER NOT NULL REFERENCES held_bills(id) ON DELETE CASCADE,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        qty INTEGER NOT NULL CHECK (qty > 0),
+        PRIMARY KEY (bill_id, product_id)
+      );
+
+      CREATE INDEX idx_held_bill_items_product ON held_bill_items (product_id);
+    `,
+  },
 ]

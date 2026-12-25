@@ -302,7 +302,17 @@ function formatDateTimeLocal(iso: string, locale: string) {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
-function orderText(data: ReceiptData, t: Translate) {
+export type OrderTicketData = Pick<
+  ReceiptData,
+  'storeName' | 'createdAt' | 'orderLabelType' | 'orderLabel'
+> & {
+  items: { name: string; qty: number }[]
+}
+
+function orderText(
+  data: Pick<ReceiptData, 'orderLabelType' | 'orderLabel'>,
+  t: Translate,
+) {
   const note = data.orderLabel?.trim()
   const parts: string[] = []
   if (data.orderLabelType === 'dinein') parts.push(t('kasir.orderDinein'))
@@ -359,6 +369,29 @@ export function buildReceiptEscPos(
     w.line('')
     w.wrapped(footer, { align: 'center' })
   }
+  return w.finish()
+}
+
+export function buildOrderEscPos(
+  data: OrderTicketData,
+  options: { width: PaperWidth; locale: string; t: Translate },
+): Uint8Array {
+  const { width, locale, t } = options
+  const w = new EscPosWriter(paperColumns(width), condensedPaperColumns(width))
+
+  if (data.storeName) w.wrapped(data.storeName, { align: 'center' })
+  w.wrapped(t('kasir.orderTicketTitle'), { align: 'center', bold: true })
+  w.line('')
+
+  const order = orderText(data, t)
+  if (order) w.wrapped(`${t('kasir.orderLabel')}: ${order}`, { bold: true })
+  const when = formatDateTimeLocal(data.createdAt, locale)
+  if (when) w.wrapped(t('kasir.orderPrintedAt', { when }))
+  w.line('-'.repeat(paperColumns(width)))
+  for (const item of data.items) {
+    w.wrapped(`${item.qty}x ${item.name}`, { bold: true })
+  }
+  w.line('-'.repeat(paperColumns(width)))
   return w.finish()
 }
 

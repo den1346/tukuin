@@ -10,6 +10,7 @@ import {
   type BackupStatus,
 } from '../db/backup'
 import { exportDatabase, importDatabase, type DbBootState } from '../db/client'
+import { clearTransactionHistory, resetAllData } from '../db/reset'
 import {
   deletePaymentMethod,
   listPaymentMethods,
@@ -46,11 +47,12 @@ import {
   normalizeCurrencyPrefix,
   type NumberFormat,
 } from '../lib/format'
-import { DRIVE_ENABLED, DRIVE_EVENT } from '../lib/gdrive'
+import { DRIVE_ENABLED, DRIVE_EVENT, driveDisconnect } from '../lib/gdrive'
 import { detectDevice, isAndroidDevice } from '../lib/platform'
 import { formatDateTime, paymentMethodLabel } from '../lib/receipt'
 
 type SettingsTab = 'toko' | 'aplikasi' | 'data'
+type ClearScope = 'transaksi' | 'all'
 
 const SHEET =
   'sheet-enter flex max-h-[92dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[22px] border-[1.5px] border-b-0 border-ink bg-bg'
@@ -493,6 +495,10 @@ export function PengaturanScreen({
   } | null>(null)
   const [restoring, setRestoring] = useState(false)
   const [restoreError, setRestoreError] = useState<TranslationKey | null>(null)
+  const [clearOpen, setClearOpen] = useState(false)
+  const [clearScope, setClearScope] = useState<ClearScope>('transaksi')
+  const [clearing, setClearing] = useState(false)
+  const [clearError, setClearError] = useState(false)
   const backupRef = useRef<HTMLDivElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -807,7 +813,7 @@ export function PengaturanScreen({
           : 'bg-accent'
 
   const handleDownload = async () => {
-    if (downloading || restoring) return
+    if (downloading || restoring || clearing) return
     setDownloading(true)
     setBackupError(null)
     try {
@@ -875,6 +881,30 @@ export function PengaturanScreen({
     } catch {
       setRestoring(false)
       setRestoreError('pengaturan.restoreFailed')
+    }
+  }
+
+  const confirmClear = async () => {
+    if (clearing) return
+    setClearing(true)
+    setClearError(false)
+    try {
+      if (clearScope === 'transaksi') {
+        await clearTransactionHistory()
+        setClearing(false)
+        setClearOpen(false)
+        setBackupReload((value) => value + 1)
+        setToast(t('pengaturan.clearDataDoneTransaksi'))
+        return
+      }
+      await resetAllData()
+      driveDisconnect()
+      setClearing(false)
+      setClearOpen(false)
+      window.location.reload()
+    } catch {
+      setClearing(false)
+      setClearError(true)
     }
   }
 
@@ -1410,6 +1440,32 @@ export function PengaturanScreen({
           </>
         )}
 
+        <SectionLabel>{t('pengaturan.clearData')}</SectionLabel>
+        <Card>
+          <div className="flex items-start gap-2.5 p-3">
+            <span className="grid size-[34px] flex-none place-items-center rounded-[10px] bg-primary-soft text-danger">
+              <Icon name="trash" className="size-[17px]" />
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5 text-[11px] leading-snug text-muted">
+              {t('pengaturan.clearDataHint')}
+            </div>
+          </div>
+          <div className="px-3 pb-3">
+            <button
+              type="button"
+              onClick={() => {
+                setClearScope('transaksi')
+                setClearError(false)
+                setClearOpen(true)
+              }}
+              className="flex h-[46px] w-full items-center justify-center gap-2 rounded-[16px] border-[1.5px] border-ink bg-surface px-4 text-[13px] font-bold whitespace-nowrap text-danger shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none"
+            >
+              <Icon name="trash" className="size-[17px]" />
+              {t('pengaturan.clearData')}
+            </button>
+          </div>
+        </Card>
+
         <SectionLabel>{t('pengaturan.database')}</SectionLabel>
         <Card>
           <div className="flex items-center gap-2.5 p-3">
@@ -1577,6 +1633,133 @@ export function PengaturanScreen({
               >
                 {deletingUnit ? t('pengaturan.saving') : t('pengaturan.deleteConfirmYes')}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {clearOpen && (
+        <div
+          role="presentation"
+          onClick={() => {
+            if (!clearing) setClearOpen(false)
+          }}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(20,13,8,.5)]"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('pengaturan.clearDataTitle')}
+            onClick={(event) => event.stopPropagation()}
+            className={SHEET}
+          >
+            <div className="flex flex-none items-center gap-2 px-4 pt-3.5 pb-2">
+              <h3 className="font-display text-[17px] font-extrabold">
+                {t('pengaturan.clearDataTitle')}
+              </h3>
+              <span className="flex-1" />
+              <IconButton
+                icon="x"
+                label={t('common.close')}
+                size="sm"
+                onClick={() => setClearOpen(false)}
+                disabled={clearing}
+              />
+            </div>
+
+            <div className={SHEET_BODY}>
+              <div className="text-[10.5px] font-bold tracking-[.08em] text-muted uppercase">
+                {t('pengaturan.clearDataChoose')}
+              </div>
+              <div className="mt-1.5 space-y-2">
+                {(['transaksi', 'all'] as const).map((scope) => {
+                  const active = clearScope === scope
+                  return (
+                    <button
+                      key={scope}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setClearScope(scope)
+                        setClearError(false)
+                      }}
+                      className={`flex w-full items-start gap-2.5 rounded-[14px] border-[1.5px] border-ink p-3 text-left transition-colors ${
+                        active ? 'bg-primary-soft' : 'bg-surface'
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 grid size-[18px] flex-none place-items-center rounded-full border-[1.5px] border-ink ${
+                          active ? 'bg-ink text-on-primary' : 'bg-surface'
+                        }`}
+                      >
+                        {active && (
+                          <Icon name="check" className="size-3" strokeWidth={2.5} />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[12.5px] font-extrabold">
+                          {t(
+                            scope === 'transaksi'
+                              ? 'pengaturan.clearScopeTransaksi'
+                              : 'pengaturan.clearScopeAll',
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-snug text-muted">
+                          {t(
+                            scope === 'transaksi'
+                              ? 'pengaturan.clearScopeTransaksiText'
+                              : 'pengaturan.clearScopeAllText',
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mt-3">
+                <Button
+                  variant="ghost"
+                  icon="download"
+                  onClick={() => {
+                    void handleDownload()
+                  }}
+                  disabled={downloading || clearing}
+                >
+                  {downloading
+                    ? t('pengaturan.backupDownloading')
+                    : t('pengaturan.clearDataBackupFirst')}
+                </Button>
+              </div>
+            </div>
+
+            <div className={SHEET_FOOTER}>
+              {clearError && (
+                <p
+                  role="alert"
+                  className="mb-2 rounded-[12px] border-[1.5px] border-ink bg-primary-soft px-3 py-2 text-xs font-semibold text-danger"
+                >
+                  {t('pengaturan.clearDataError')}
+                </p>
+              )}
+              <div className="flex gap-2.5">
+                <Button
+                  variant="ghost"
+                  onClick={() => setClearOpen(false)}
+                  disabled={clearing}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void confirmClear()
+                  }}
+                  disabled={clearing}
+                  className="h-[46px] w-full rounded-[16px] border-[1.5px] border-ink bg-danger px-4 text-[13px] font-bold text-on-primary shadow-ghost transition-transform active:translate-x-px active:translate-y-px active:shadow-none disabled:opacity-45"
+                >
+                  {clearing ? t('pengaturan.clearing') : t('pengaturan.clearDataConfirm')}
+                </button>
+              </div>
             </div>
           </div>
         </div>
